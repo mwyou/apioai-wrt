@@ -154,6 +154,12 @@ home_address() { guest ubus call network.interface.oec_home status | jq -er '.["
 leased_from_home() { [[ $(home_address) == 10.46.0.* ]]; }
 peer_fetch() { peer "$1" curl -4fsS --noproxy '*' --connect-timeout 2 --max-time 4 "$2"; }
 
+connect_phone() {
+    ip -n phone link set tether up
+    # Linux drops the simulated phone's IPv6 address when tether goes down.
+    ip -n phone -6 addr replace 2001:db8:46:1::1/64 dev tether nodad
+}
+
 check_ipv6_leases() {
     guest ubus -t 2 call dhcp ipv6leases | jq -e '(.device | type) == "object"' >/dev/null
     echo "IPv6 lease query returned within two seconds ($1)"
@@ -207,8 +213,7 @@ exercise_wired_roles() {
     [[ $addr == 192.168.1.* && $gateway == 192.168.1.1 && $dns == 192.168.1.1 ]]
     (( ${addr##*.} >= 100 && ${addr##*.} <= 249 ))
     check_ipv6_leases 'router without USB'
-    ip -n phone link set tether up
-    ip -n phone -6 addr add 2001:db8:46:1::1/64 dev tether nodad
+    connect_phone
     await_check 'IPv6 on the USB WAN' guest sh -c 'ubus call network.interface.wan6 status | jsonfilter -e "@[\"ipv6-address\"][0].address" | grep -q "^2001:db8:46:1:"'
     await_check 'LAN relay advertisement' peer client rdisc6 -1 -r 1 -w 1000 client0
     await_check 'downstream IPv6 through the USB uplink' peer client ping -6 -c 1 -W 1 2001:db8:ffff::23
@@ -237,7 +242,8 @@ exercise_wired_roles() {
     ip -n phone link set tether down
     await_check 'USB carrier down' guest grep -qx 0 /sys/class/net/usb0/carrier
     check_ipv6_leases 'USB disconnected'
-    ip -n phone link set tether up
+    connect_phone
+    await_check 'LAN relay advertisement after USB reconnect' peer client rdisc6 -1 -r 1 -w 1000 client0
     await_check 'downstream IPv6 after USB reconnect' peer client ping -6 -c 1 -W 1 2001:db8:ffff::23
     check_ipv6_leases 'USB reconnected'
 
@@ -257,7 +263,7 @@ exercise_wired_roles() {
     ip -n client route replace default via "$(home_address)" dev client0
     [[ $(peer_fetch client "http://$probe_ip:8000/") == home ]]
     ip -n phone link set tether down
-    ip -n phone link set tether up
+    connect_phone
     guest /etc/init.d/network restart
     await_check 'saved DHCP profile after restarting netifd' leased_from_home
     [[ $(guest curl -fsS --max-time 3 "http://$probe_ip:8000/") == home ]]
