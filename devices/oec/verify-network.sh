@@ -23,13 +23,15 @@ link_peer() {
 
 peer_dhcp_server() {
     local ns=$1 dev=$2 start=$3 end=$4
-    local -a v6=()
+    local -a options=()
     if [[ $ns == phone ]]; then
-        v6=(--enable-ra "--ra-param=$dev,10,90" "--dhcp-range=::,constructor:$dev,ra-only,64,10m")
+        options=(--enable-ra "--ra-param=$dev,10,90" "--dhcp-range=::,constructor:$dev,ra-only,64,10m")
+    elif [[ $ns == home ]]; then
+        options=(--dhcp-option=option:dns-server,10.46.0.1)
     fi
     peer "$ns" chroot "$root" /usr/sbin/dnsmasq --keep-in-foreground --conf-file=/dev/null \
         --no-hosts --no-resolv --port=0 --user=root --group=root --bind-interfaces \
-        --interface="$dev" --dhcp-range="$start,$end,255.255.255.0,10m" "${v6[@]}" \
+        --interface="$dev" --dhcp-range="$start,$end,255.255.255.0,10m" "${options[@]}" \
         --dhcp-leasefile="/tmp/$ns.leases" --pid-file="/tmp/$ns.pid" --log-facility=- \
         >"$root/tmp/$ns-dhcp.log" 2>&1 &
 }
@@ -267,12 +269,16 @@ exercise_wired_roles() {
     guest /etc/init.d/network restart
     await_check 'saved DHCP profile after restarting netifd' leased_from_home
     [[ $(guest curl -fsS --max-time 3 "http://$probe_ip:8000/") == home ]]
+    node devices/oec/verify-theme.cjs dhcp "$(home_address)" < "$root/tmp/ci-password"
     echo 'Bypass gets an upstream lease, stops DHCP/RA and routes selected clients through the home gateway'
 
     apply_mode '{"mode":"static","ip":"10.46.0.25","mask":"255.255.255.0","gateway":"10.46.0.1","dns":"10.46.0.1 10.46.0.53"}'
     await_check 'static bypass address' has_address 10.46.0.25/24
     [[ $(guest uci get network.oec_home.dns) == '10.46.0.1 10.46.0.53' ]]
     [[ $(guest curl -fsS --max-time 3 "http://$probe_ip:8000/") == home ]]
+    ip -n client route replace default via 10.46.0.25 dev client0
+    [[ $(peer_fetch client "http://$probe_ip:8000/") == home ]]
+    node devices/oec/verify-theme.cjs static 10.46.0.25 < "$root/tmp/ci-password"
     guest sh /etc/uci-defaults/99-oec
     mode_call read '{}' | jq -e '.mode=="static" and .static.ip=="10.46.0.25" and .router.ip=="192.168.22.1"'
     ip -n switch link set upstream down

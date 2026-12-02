@@ -7,6 +7,57 @@ const execFile = require('node:util').promisify(require('node:child_process').ex
 const { chromium } = require('playwright-core');
 const base = 'http://127.0.0.1:8081/cgi-bin/luci/';
 
+async function verifyInterfaceColumns(dashboard, dhcpEnabled) {
+    const card = dashboard.locator('.ag-ports');
+    const lan = card.getByRole('region', { name: 'LAN', exact: true });
+    await lan.locator('.ag-interface-facts').getByText(dhcpEnabled ? '已启用' : '已关闭', { exact: true }).waitFor();
+    const columns = await card.locator('.ag-interface-group').evaluateAll(groups => groups.map(group => {
+        const head = group.querySelector('.ag-interface-head');
+        const title = head.querySelector('h3').getBoundingClientRect();
+        const rows = [...group.querySelectorAll('.ag-iface-row')];
+        return {
+            name: group.getAttribute('aria-label'),
+            rule: head.getBoundingClientRect().bottom,
+            titleCenter: (title.top + title.bottom) / 2,
+            body: group.querySelector('.ag-interface-list').getBoundingClientRect().top,
+            styled: getComputedStyle(head).borderBottomWidth === '1px' && rows.every(row =>
+                row.querySelector('.ag-tile .ag-icon') && getComputedStyle(row).borderBottomWidth === '0px')
+        };
+    }));
+    assert.deepEqual(columns.map(column => column.name), ['WAN', 'LAN', '其他服务口']);
+    for (const column of columns) {
+        assert.ok(column.styled);
+        assert.ok(Math.abs(column.rule - columns[0].rule) <= 1 && Math.abs(column.body - column.rule) <= 1);
+        assert.ok(Math.abs(column.titleCenter - columns[0].titleCenter) <= 1);
+    }
+    return card;
+}
+
+async function verifyBypassOverview(dashboard, mode, address, shots) {
+    assert.ok(['dhcp', 'static'].includes(mode));
+    const hero = dashboard.locator('.ag-hero-facts');
+    await hero.getByText(mode === 'dhcp' ? '旁路由 · DHCP' : '旁路由 · 固定 IP', { exact: true }).waitFor();
+    await hero.getByText(address, { exact: true }).waitFor();
+    const card = await verifyInterfaceColumns(dashboard, false);
+    const wan = card.getByRole('region', { name: 'WAN', exact: true });
+    const dns = mode === 'dhcp' ? '10.46.0.1' : '10.46.0.1 · 10.46.0.53';
+    assert.deepEqual(await wan.locator('.ag-interface-facts dd').allTextContents(), ['10.46.0.1', dns]);
+    const link = wan.getByRole('button').first();
+    await link.getByText('有线旁路上联', { exact: true }).waitFor();
+    assert.equal(await link.locator('.ag-state').textContent(), '在线');
+    assert.equal(await link.locator('.i-ethernet').count(), 1);
+    for (const title of ['USB WAN', 'WAN6']) {
+        const unused = wan.getByRole('button', { name: new RegExp(title) });
+        assert.equal(await unused.locator('.ag-state').textContent(), '未启用');
+    }
+    if (shots) await card.screenshot({ path: path.join(shots, 'overview-bypass-' + mode + '.png') });
+    await link.click();
+    const detail = dashboard.page().locator('#modal_overlay .ag-port-dialog');
+    await detail.getByText(address, { exact: true }).waitFor();
+    await detail.getByText(mode === 'dhcp' ? 'DHCP 客户端' : '静态地址', { exact: true }).waitFor();
+    console.log('Verified LuCI bypass overview (' + mode + '), management IP ' + address + ', gateway 10.46.0.1 and DNS ' + dns);
+}
+
 async function verifyTraffic(page) {
     const card = page.locator('#ag-dashboard .ag-traffic');
     const live = card.getByRole('button', { name: '实时', exact: true });
@@ -182,11 +233,16 @@ async function verifyEventLabels(page) {
         assert.deepEqual(await loginPassword.evaluate(el => [
             getComputedStyle(el.closest('label')).outlineStyle, getComputedStyle(el).outlineStyle
         ]), ['none', 'solid']);
-        if (shots) await page.screenshot({ path: path.join(shots, 'login.png') });
+        if (shots && !process.argv[2]) await page.screenshot({ path: path.join(shots, 'login.png') });
         await page.locator('[name=luci_username]').fill('root');
         await page.locator('[name=luci_password]').fill(password);
         await page.locator('form button[type=submit]').click();
         const dashboard = page.locator('#ag-dashboard');
+        if (process.argv[2]) {
+            await verifyBypassOverview(dashboard, process.argv[2], process.argv[3], shots);
+            assert.deepEqual(errors, []);
+            return;
+        }
         await dashboard.locator('.ag-hero-facts').getByText('192.168.1.1', { exact: true }).waitFor();
         assert.equal(await page.locator('.ag-heading h1').innerText(), '状态总览');
         const sidebar = page.locator('.ag-sidebar');
@@ -199,7 +255,7 @@ async function verifyEventLabels(page) {
         });
         assert.ok(edges.every((gap) => gap >= 12 && gap <= 28), 'Desktop sidebar should fill the viewport');
         assert.equal(await sidebar.getByText('apioai-wrt-ui', { exact: true }).count(), 0);
-        await dashboard.getByText('下游 DHCP 已启用').waitFor();
+        await verifyInterfaceColumns(dashboard, true);
         await dashboard.locator('.ag-hero .ag-resource-list meter').first().waitFor();
         const summary = dashboard.locator(':scope > .ag-hero');
         assert.equal(await sidebar.getByRole('link', { name: '主题设置', exact: true }).count(), 1);
