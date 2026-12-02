@@ -1,0 +1,64 @@
+{
+  "name": "网心云 OEC（原装 eMMC）",
+  "runtime_runner": "ubuntu-24.04-arm",
+  "immortalwrt": "25.12.2",
+  "imagebuilder_sha256": "a8c1ffda15e7d79854ff4afd711da3e7224e84945c79f03d80fc6cf48727cb9c",
+  "theme": {
+    "version": "1.4.9-r1",
+    "sha256": "708e938b3d3c154cd0e81f7a6fbae58eba9ef88e1998dbb9bfd09467541810df"
+  },
+  "board": "wxy-oect",
+  "kernel": {
+    "version": "6.12.81",
+    "repository": "ophub/kernel",
+    "tag": "kernel_rk35xx",
+    "sha256": "2e1c020e76a24850e2a8788d48afd26b535d7eedbfc210e45b151b68dab143fb"
+  },
+  "sources": {
+    "packager": {
+      "repository": "ophub/amlogic-s9xxx-openwrt",
+      "commit": "64d2b8cd56caeb8575be9e30b6edeb300970d663",
+      "paths": [
+        "/remake",
+        "/make-openwrt/openwrt-files/common-files/",
+        "!/make-openwrt/openwrt-files/common-files/etc/config/amlogic",
+        "!/make-openwrt/openwrt-files/common-files/usr/sbin/openwrt-install-allwinner",
+        "/make-openwrt/openwrt-files/platform-files/rockchip/",
+        "/make-openwrt/openwrt-files/different-files/wxy-oect/"
+      ]
+    },
+    "uboot": {
+      "repository": "ophub/u-boot",
+      "commit": "779759cfc39dcfe2ca1f3e9e72653b83c7350062",
+      "paths": [
+        "/u-boot/rockchip/wxy-oect/"
+      ]
+    },
+    "firmware": {
+      "repository": "ophub/firmware",
+      "commit": "49c114d00843212a8433394a42ceb09bfd97a661",
+      "paths": [
+        "/firmware/"
+      ]
+    },
+    "armbian": {
+      "repository": "ophub/amlogic-s9xxx-armbian",
+      "commit": "58ef41205f31f40c6f529823f073683f1788f42f",
+      "paths": [
+        "/build-armbian/armbian-files/platform-files/rockchip/",
+        "!/build-armbian/armbian-files/platform-files/rockchip/bootfs/dtb/",
+        "/build-armbian/armbian-files/different-files/wxy-oect/",
+        "/build-armbian/armbian-files/common-files/usr/sbin/balethirq.pl",
+        "/build-armbian/armbian-files/common-files/etc/balance_irq"
+      ]
+    },
+    "aic": {
+      "repository": "radxa-pkg/aic8800",
+      "commit": "5562c254b0231be34588dc608ec28c4f1d613285",
+      "paths": [
+        "/LICENSE",
+        "/src/USB/driver_fw/fw/"
+      ]
+    }
+  }
+}

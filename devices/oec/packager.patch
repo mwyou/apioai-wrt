@@ -1,0 +1,224 @@
+--- a/remake
++++ b/remake
+@@ -74,15 +74,6 @@
+ # Add custom OpenWrt firmware information
+ op_release="etc/flippy-openwrt-release"
+ ophub_release_file="etc/ophub-release"
+-
+-# Dependency files download repository
+-depends_repo="https://github.com/ophub/amlogic-s9xxx-armbian"
+-# U-BOOT files download repository
+-uboot_repo="https://github.com/ophub/u-boot"
+-# Firmware files download repository
+-firmware_repo="https://github.com/ophub/firmware"
+-# Install/Update script files download repository
+-script_repo="https://github.com/ophub/luci-app-amlogic"
+ 
+ # Set the kernel download repository
+ kernel_repo="https://github.com/ophub/kernel"
+@@ -470,26 +461,8 @@
+ }
+ 
+ git_pull_dir() {
+-    cd "${current_path}"
+-
+-    # Check git_pull_dir parameters
+-    git_repo="${1}"
+-    git_branch="${2}"
+-    git_path="${3}"
+-    [[ -n "${git_repo}" && -n "${git_branch}" && -n "${git_path}" ]] || {
+-        error_msg "Incomplete git_pull_dir parameters: [ ${git_repo}, ${git_branch}, ${git_path} ]"
+-    }
+-
+-    # Clone the repository. Retry up to 10 times with 60-second intervals on failure.
+-    local clone_ok=0
+-    for i in {1..10}; do
+-        if git clone --quiet --single-branch --depth=1 --branch="${git_branch}" "${git_repo}" "${git_path}"; then
+-            clone_ok=1
+-            break
+-        fi
+-        sleep 60
+-    done
+-    [[ "${clone_ok}" -eq 1 ]] || error_msg "Failed to clone the [ ${git_repo} ] repository."
++    bash "${current_path}/checkout-source.sh" "${current_path}/profile.json" "$1" "$2" ||
++        error_msg "Cannot check out locked dependency: $1"
+ }
+ 
+ download_depends() {
+@@ -500,7 +473,7 @@
+     uboot_num="$(find "${uboot_path}/rockchip" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)"
+     if [[ -n "${uboot_num}" && "${uboot_num}" -le "5" ]]; then
+         git_tmp_path="$(mktemp -d)"
+-        git_pull_dir "${uboot_repo}" main "${git_tmp_path}"
++        git_pull_dir uboot "${git_tmp_path}"
+         # Move the u-boot files to the storage directory
+         mkdir -p "${uboot_path}"
+         cp -af --no-preserve=ownership "${git_tmp_path}/u-boot/." "${uboot_path}" ||
+@@ -516,7 +489,7 @@
+     firmware_num="$(find "${firmware_path}" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)"
+     if [[ -n "${firmware_num}" && "${firmware_num}" -le "5" ]]; then
+         git_tmp_path="$(mktemp -d)"
+-        git_pull_dir "${firmware_repo}" main "${git_tmp_path}"
++        git_pull_dir firmware "${git_tmp_path}"
+         # Move the firmware files to the storage directory
+         mkdir -p "${firmware_path}"
+         cp -af --no-preserve=ownership "${git_tmp_path}/firmware/." "${firmware_path}" ||
+@@ -530,15 +503,15 @@
+ 
+     # Download Armbian repository files
+     git_tmp_path="$(mktemp -d)"
+-    git_pull_dir "${depends_repo}" main "${git_tmp_path}"
++    git_pull_dir armbian "${git_tmp_path}"
+     # Remove Armbian-specific files from the [ sbin ] directory
+     find "${git_tmp_path}" -type d -path "*/platform-files/*/rootfs/usr/sbin" -prune -exec rm -rf {} +
+     # Move the platform files to the storage directory
+-    cp -af --update=none --no-preserve=ownership "${git_tmp_path}/build-armbian/armbian-files/platform-files/." "${platform_files}" ||
++    rsync -a --ignore-existing --exclude=/bootfs/dtb/ "${git_tmp_path}/build-armbian/armbian-files/platform-files/rockchip/" "${platform_files}/rockchip/" ||
+         error_msg "OpenWrt: platform-files download failed."
+     echo -e "${INFO} OpenWrt: platform-files download completed."
+     # Move the different files to the storage directory
+-    cp -af --update=none --no-preserve=ownership "${git_tmp_path}/build-armbian/armbian-files/different-files/." "${different_files}" ||
++    cp -af --update=none --no-preserve=ownership "${git_tmp_path}/build-armbian/armbian-files/different-files/wxy-oect/." "${different_files}/wxy-oect" ||
+         error_msg "OpenWrt: different-files download failed."
+     echo -e "${INFO} OpenWrt: different-files download completed."
+     # Move the balethirq files to the storage directory
+@@ -547,23 +520,6 @@
+     cp -f --no-preserve=ownership "${git_tmp_path}/build-armbian/armbian-files/common-files/etc/balance_irq" "${common_files}/etc" ||
+         error_msg "OpenWrt: balance_irq download failed."
+     echo -e "${INFO} OpenWrt: balethirq download completed."
+-    # Delete temporary files
+-    rm -rf "${git_tmp_path}"
+-
+-    # Download luci-app-amlogic install/update and other related files
+-    git_tmp_path="$(mktemp -d)"
+-    git_pull_dir "${script_repo}" main "${git_tmp_path}"
+-    # Move the sbin files to the storage directory
+-    cp -af --update=none --no-preserve=ownership "${git_tmp_path}/luci-app-amlogic/root/usr/sbin/." "${common_files}/usr/sbin" ||
+-        error_msg "luci-app-amlogic: sbin download failed."
+-    echo -e "${INFO} luci-app-amlogic: sbin download completed."
+-    find "${common_files}/usr/sbin/" -name "openwrt-*" -exec chmod +x {} + 2>/dev/null
+-    # Move the share files to the storage directory
+-    mkdir -p "${common_files}/usr/share/amlogic"
+-    cp -af --update=none --no-preserve=ownership "${git_tmp_path}/luci-app-amlogic/root/usr/share/amlogic/." "${common_files}/usr/share/amlogic" ||
+-        error_msg "luci-app-amlogic: share download failed."
+-    echo -e "${INFO} luci-app-amlogic: share download completed."
+-    find "${common_files}/usr/share/amlogic/" -type f -exec chmod +x {} + 2>/dev/null
+     # Delete temporary files
+     rm -rf "${git_tmp_path}"
+ }
+@@ -639,31 +595,10 @@
+             # Download the kernel to the storage directory
+             i="1"
+             for kernel_var in "${down_kernel_list[@]}"; do
+-                if [[ ! -d "${kernel_path}/${key}/${kernel_var}" ]]; then
+-                    kernel_down_from="https://github.com/${kernel_repo}/releases/download/kernel_${key}/${kernel_var}.tar.gz"
+-                    echo -e "${INFO} (${x}.${i}) [ ${key} - ${kernel_var} ] Downloading kernel from [ ${kernel_down_from} ]"
+-
+-                    # Download the kernel files. Retry up to 10 times with 60-second intervals on failure.
+-                    [[ -d "${kernel_path}/${key}" ]] || mkdir -p "${kernel_path}/${key}"
+-                    local _curl_ok=0
+-                    for t in {1..10}; do
+-                        if curl -fsSL "${kernel_down_from}" -o "${kernel_path}/${key}/${kernel_var}.tar.gz"; then
+-                            _curl_ok=1
+-                            break
+-                        fi
+-                        sleep 60
+-                    done
+-                    [[ "${_curl_ok}" -eq 1 ]] || error_msg "Failed to download the kernel files."
+-
+-                    # Extract the kernel files
+-                    tar -mxzf "${kernel_path}/${key}/${kernel_var}.tar.gz" -C "${kernel_path}/${key}" ||
+-                        error_msg "[ ${kernel_var} ] kernel archive extraction failed."
+-                else
+-                    echo -e "${INFO} (${x}.${i}) [ ${key} - ${kernel_var} ] Kernel already exists locally."
+-                fi
+-
+-                # If the kernel contains the sha256sums file, check the files integrity
+-                [[ -f "${kernel_path}/${key}/${kernel_var}/sha256sums" ]] && check_kernel "${kernel_path}/${key}/${kernel_var}"
++                # The device build has already checked the outer archive before extraction.
++                [[ -d "${kernel_path}/${key}/${kernel_var}" ]] ||
++                    error_msg "Missing locked kernel: ${key}/${kernel_var}"
++                [[ ! -f "${kernel_path}/${key}/${kernel_var}/sha256sums" ]] || check_kernel "${kernel_path}/${key}/${kernel_var}"
+ 
+                 ((i++))
+             done
+@@ -971,9 +906,13 @@
+ 
+     # 02. For /boot/dtb/${PLATFORM}/*
+     [[ -d "${tag_bootfs}/dtb/${PLATFORM}" ]] || mkdir -p ${tag_bootfs}/dtb/${PLATFORM}
+-    tar -mxzf ${kernel_dtb} -C ${tag_bootfs}/dtb/${PLATFORM}
++    tar -mxzf "${kernel_dtb}" -C "${tag_bootfs}/dtb/${PLATFORM}" --wildcards --no-anchored "${FDTFILE}"
++    local oec_dtb="${tag_bootfs}/dtb/${PLATFORM}/${FDTFILE}"
++    fdtoverlay -i "${oec_dtb}" -o "${oec_dtb}.new" "${current_path}/oec-front-led.dtbo" ||
++        error_msg "Could not apply the OEC front LED overlay."
++    mv -f "${oec_dtb}.new" "${oec_dtb}" || error_msg "Could not install OEC device tree."
+     [[ "${PLATFORM}" == "rockchip" ]] && ln -sf dtb ${tag_bootfs}/dtb-${kernel_name}
+-    [[ "$(ls ${tag_bootfs}/dtb/${PLATFORM} -l 2>/dev/null | grep "^-" | wc -l)" -ge "2" ]] || error_msg "/boot/dtb/${PLATFORM} files is missing."
++    [[ -s "${tag_bootfs}/dtb/${PLATFORM}/${FDTFILE}" ]] || error_msg "Missing OEC device tree: ${FDTFILE}"
+ 
+     # 03. For /lib/modules/${kernel_name}
+     tar -mxzf ${kernel_modules} -C ${tag_rootfs}/lib/modules
+@@ -1073,6 +1012,35 @@
+     # Add directory
+     mkdir -p .reserved boot run
+ 
++    # Set the installed LuCI default before the first-boot scripts run.
++    sed -i -E '/option[[:space:]]+mediaurlbase/s@/luci-static/(bootstrap|argon)@/luci-static/apioai-wrt-ui@' etc/config/luci
++
++    # LuCI and ubus read openwrt_release; standard Linux clients read os-release.
++    sed -i -e '/^DISTRIB_ID=/s/ImmortalWrt/OECWRT/' -e '/^DISTRIB_DESCRIPTION=/s/ImmortalWrt/OECWRT/' etc/openwrt_release
++    sed -i -e '/^\(NAME\|PRETTY_NAME\|OPENWRT_RELEASE\)=/s/ImmortalWrt/OECWRT/' \
++        -e 's/^ID="immortalwrt"$/ID="oecwrt"/' -e 's/^ID_LIKE="/ID_LIKE="immortalwrt /' usr/lib/os-release
++    . ./etc/openwrt_release
++    printf '\n %s\n\n' "${DISTRIB_DESCRIPTION}" > etc/banner
++
++    # Restore the OEC front lamp's selected color and brightness.
++    patch --batch --fuzz=0 -p1 < "${current_path}/led.patch" || \
++        error_msg "Cannot configure OEC front LED color and brightness."
++    python3 "${current_path}/configure-luci.py" . --factory || error_msg "Cannot configure OEC LuCI controls."
++
++    # Keep Docker from changing the router's IPv4 forwarding policy to DROP.
++    sed -i '/json_add_boolean "iptables"/a\
++	json_add_boolean "ip-forward-no-drop" 1' etc/init.d/dockerd
++    patch --batch --fuzz=0 -p1 < "${current_path}/dockerd.patch" || error_msg "Cannot enforce SATA storage for Docker."
++    patch --batch --fuzz=0 -p1 < "${current_path}/rockchip-update.patch" || error_msg "Cannot configure A/B upgrade staging."
++
++    # The LuCI status page falls back to the generic save binary. Check its
++    # actual backend before treating those rules as legacy xtables rules.
++    local oec_status=www/luci-static/resources/view/status/nftables.js oec_save
++    for oec_save in iptables-save ip6tables-save; do
++        sed -i "s|fs.exec_direct('/usr/sbin/${oec_save}')|L.resolveDefault(fs.exec_direct('/usr/sbin/${oec_save}',['--version']),'').then(v=>v.includes('(nf_tables)')?'':fs.exec_direct('/usr/sbin/${oec_save}'))|g" "${oec_status}"
++        grep -Fq "fs.exec_direct('/usr/sbin/${oec_save}',['--version'])" "${oec_status}" || error_msg "Cannot verify LuCI save backend check."
++    done
++
+     # Set default IP address
+     [[ "${openwrt_ip}" != "192.168.1.1" && -f "bin/config_generate" ]] && {
+         sed -i "/lan) ipad=\${ipaddr:-/s/\${ipaddr:-\"[^\"]*\"}/\${ipaddr:-\"${openwrt_ip}\"}/" bin/config_generate
+@@ -1082,16 +1050,6 @@
+     [[ -f "etc/fstab" && -f "etc/config/fstab" ]] || error_msg "The [ fstab ] files do not exist."
+     sed -i "s|LABEL=ROOTFS|UUID=${ROOTFS_UUID}|g" etc/fstab
+     sed -i "s|option label 'ROOTFS'|option uuid '${ROOTFS_UUID}'|g" etc/config/fstab
+-
+-    # Set the OpenWrt download tags for luci-app-amlogic
+-    [[ -n "${source_codename}" ]] && tags_str="_${source_codename}" || tags_str=""
+-    [[ -n "${source_branch}" ]] && tags_str+="_${source_branch}_"
+-    [[ -n "${tags_str}" ]] && sed -i "s|option amlogic_firmware_tag.*|option amlogic_firmware_tag '${tags_str}'|g" etc/config/amlogic
+-    # Set the kernel download tags for luci-app-amlogic
+-    sed -i "s|option amlogic_kernel_tags.*|option amlogic_kernel_tags 'kernel_${conf_kernel_tags}'|g" etc/config/amlogic
+-    # Set the OpenWrt and kernel download branches for luci-app-amlogic
+-    kernel_patchlevel="$(echo ${kernel} | awk -F '.' '{print $1"."$2}')"
+-    sed -i "s|option amlogic_kernel_branch.*|option amlogic_kernel_branch '${kernel_patchlevel}'|g" etc/config/amlogic
+ 
+     # Modify the default script to [ bash ] for [ cpustat ]
+     [[ -x "bin/bash" ]] && {
+@@ -1308,6 +1266,10 @@
+     install_menu=$(echo "${model_txt}" | awk -F'/' '{print $(NF-1)"/"$NF}')
+     grep -E ":${FAMILY}:" ${install_menu} | cut -d':' -f1-8 >temp.txt && mv -f temp.txt ${install_menu}
+ 
++    # Project files take precedence over common, platform and board defaults.
++    cp -a --no-preserve=ownership "${current_path}/apioai-files/." "${tag_rootfs}/" ||
++        error_msg "Cannot install the apioai-wrt device files."
++
+     # Create initial /etc snapshot
+     mkdir -p .snapshots
+     btrfs subvolume snapshot -r etc .snapshots/etc-000 >/dev/null 2>&1
