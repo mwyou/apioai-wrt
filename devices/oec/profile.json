@@ -4,8 +4,8 @@
   "immortalwrt": "25.12.2",
   "imagebuilder_sha256": "a8c1ffda15e7d79854ff4afd711da3e7224e84945c79f03d80fc6cf48727cb9c",
   "theme": {
-    "version": "1.4.10-r1",
-    "sha256": "3a2b56bfde9c0346927c55f2b9d490bb2bc4a70b67a58bde01121af8e177ef5b"
+    "version": "1.4.11-r1",
+    "sha256": "1d803d758d14ae3f45e9a7fec149e93a9cc373269ac01dd879fc472cc3bdcd3b"
   },
   "board": "wxy-oect",
   "kernel": {

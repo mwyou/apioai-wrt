@@ -3,8 +3,53 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const execFile = require('node:util').promisify(require('node:child_process').execFile);
 const { chromium } = require('playwright-core');
 const base = 'http://127.0.0.1:8081/cgi-bin/luci/';
+
+async function verifyTraffic(page) {
+    const card = page.locator('#ag-dashboard .ag-traffic');
+    const live = card.getByRole('button', { name: '实时', exact: true });
+    assert.equal(await live.getAttribute('aria-pressed'), 'true');
+    await card.getByText('当前下载', { exact: true }).waitFor();
+    await card.getByText('usb0 · 每 3 秒更新', { exact: true }).waitFor();
+    const readRates = (phase) => {
+        const [rx, tx] = [...document.querySelectorAll('.ag-traffic .ag-rates strong')].map(el => Number(el.textContent));
+        return (phase === 'busy' ? rx >= 3 && rx > tx * 3 : rx < 1) && { rx, tx };
+    };
+    const [sample] = await Promise.all([
+        page.waitForFunction(readRates, 'busy', { timeout: 30000 }).then(async handle => {
+            const rates = await handle.jsonValue();
+            if (process.env.OEC_UI_SHOTS)
+                await card.screenshot({ path: path.join(process.env.OEC_UI_SHOTS, 'traffic-live.png') });
+            return rates;
+        }),
+        execFile('ip', ['netns', 'exec', 'client', 'curl', '-4fsS', '--noproxy', '*', '--max-time', '30', '--limit-rate', '1M',
+            '--output', '/dev/null', process.env.OEC_TEST_DOWNLOAD])
+    ]);
+    const idle = await page.waitForFunction(readRates, 'idle');
+    console.log('USB WAN download test (Mbps): under load', sample, 'afterwards', await idle.jsonValue());
+    const original = page.viewportSize();
+    for (const width of [320, 390, original.width]) {
+        await page.setViewportSize({ width, height: original.height });
+        assert.ok(await card.evaluate(el => {
+            const box = el.getBoundingClientRect(), buttons = [...el.querySelectorAll('.ag-periods button')];
+            return buttons.length === 4 && buttons.every(b => {
+                const r = b.getBoundingClientRect();
+                return r.width > 0 && r.left >= box.left && r.right <= box.right + 1;
+            });
+        }));
+    }
+    for (const hours of [1, 6, 24]) {
+        const period = card.getByRole('button', { name: hours + ' 小时', exact: true });
+        await period.click();
+        assert.equal(await period.getAttribute('aria-pressed'), 'true');
+        await card.getByText('平均下载', { exact: true }).waitFor();
+        await card.getByText(/已采样/).waitFor();
+    }
+    await live.click();
+    await card.getByText('当前上传', { exact: true }).waitFor();
+}
 
 async function verifyLeaseActions(page, table) {
     const content = page.locator('.ag-content-scroll');
@@ -163,12 +208,7 @@ async function verifyEventLabels(page) {
         });
         assert.ok(overview, 'Status cards share columns, row heights and a full-width lease list');
         await page.locator('#ag-nav a[href$="/admin/network/network"]').waitFor();
-        await page.getByRole('button', { name: '6 小时', exact: true }).click();
-        assert.equal(
-            await page.getByRole('button', { name: '6 小时', exact: true }).getAttribute('aria-pressed'),
-            'true'
-        );
-        await dashboard.getByText(/已采样/).waitFor();
+        await verifyTraffic(page);
         const shell = () => page.evaluate(() => ['.ag-sidebar', '.ag-heading', '.ag-content-scroll'].map(selector => {
             const rect = document.querySelector(selector).getBoundingClientRect();
             return [rect.left, rect.top, rect.width, rect.height];
