@@ -38,6 +38,7 @@ coreutils-truncate
 # Android USB WAN and local services
 -dnsmasq
 dnsmasq-full
+odhcpd-ipv6only
 firewall4
 ip-full
 kmod-usb-net-rndis

@@ -154,6 +154,11 @@ home_address() { guest ubus call network.interface.oec_home status | jq -er '.["
 leased_from_home() { [[ $(home_address) == 10.46.0.* ]]; }
 peer_fetch() { peer "$1" curl -4fsS --noproxy '*' --connect-timeout 2 --max-time 4 "$2"; }
 
+check_ipv6_leases() {
+    guest ubus -t 2 call dhcp ipv6leases | jq -e '(.device | type) == "object"' >/dev/null
+    echo "IPv6 lease query returned within two seconds ($1)"
+}
+
 client_lease() {
     cat >"$root/tmp/test-lease" <<'LEASE'
 #!/bin/sh
@@ -201,6 +206,7 @@ exercise_wired_roles() {
     read -r addr gateway dns < "$root/tmp/client-lease"
     [[ $addr == 192.168.1.* && $gateway == 192.168.1.1 && $dns == 192.168.1.1 ]]
     (( ${addr##*.} >= 100 && ${addr##*.} <= 249 ))
+    check_ipv6_leases 'router without USB'
     ip -n phone link set tether up
     ip -n phone -6 addr add 2001:db8:46:1::1/64 dev tether nodad
     await_check 'IPv6 on the USB WAN' guest sh -c 'ubus call network.interface.wan6 status | jsonfilter -e "@[\"ipv6-address\"][0].address" | grep -q "^2001:db8:46:1:"'
@@ -208,6 +214,7 @@ exercise_wired_roles() {
     await_check 'downstream IPv6 through the USB uplink' peer client ping -6 -c 1 -W 1 2001:db8:ffff::23
     await_check 'USB forwarding' peer_fetch client "http://$probe_ip:8000/"
     [[ $(peer_fetch client "http://$probe_ip:8000/") == phone ]]
+    check_ipv6_leases 'router with USB IPv6 relay'
     echo 'First boot is a DHCP-serving router with or without a phone'
 
     submit_mode '{"mode":"static","ip":"10.46.0.7","mask":"255.255.255.0","gateway":"10.99.0.1"}' | jq -e 'has("error")'
@@ -226,6 +233,13 @@ exercise_wired_roles() {
     [[ $gateway == 192.168.22.1 && $dns == "$gateway" && $addr == 192.168.22.* ]]
     (( ${addr##*.} >= 11 && ${addr##*.} <= 29 ))
     echo 'Authenticated RPC rejects invalid fields and applies a custom subnet and DHCP range'
+
+    ip -n phone link set tether down
+    await_check 'USB carrier down' guest grep -qx 0 /sys/class/net/usb0/carrier
+    check_ipv6_leases 'USB disconnected'
+    ip -n phone link set tether up
+    await_check 'downstream IPv6 after USB reconnect' peer client ping -6 -c 1 -W 1 2001:db8:ffff::23
+    check_ipv6_leases 'USB reconnected'
 
     apply_mode '{"mode":"dhcp"}'
     if has_address 192.168.22.1/25 || peer client chroot "$root" /sbin/udhcpc -f -n -q -t 2 -T 2 -i client0 -s /bin/true; then
@@ -260,6 +274,7 @@ exercise_wired_roles() {
     await_check 'manual return to router' has_address 192.168.1.1/24
     client_lease
     [[ $(peer_fetch client "http://$probe_ip:8000/") == phone ]]
+    check_ipv6_leases 'return from bypass to router'
     echo 'Static bypass, saved profiles and manual return to router verified'
 }
 

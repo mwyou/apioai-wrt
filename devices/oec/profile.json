@@ -3,6 +3,14 @@
   "runtime_runner": "ubuntu-24.04-arm",
   "immortalwrt": "25.12.2",
   "imagebuilder_sha256": "a8c1ffda15e7d79854ff4afd711da3e7224e84945c79f03d80fc6cf48727cb9c",
+  "sdk": {
+    "filename": "immortalwrt-sdk-25.12.2-armsr-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+    "sha256": "8e2891ff99f12d1a9b7164c62064c3d47a1e766e04c3ad3f9f3d0189731f8c7d"
+  },
+  "odhcpd": {
+    "version": "2026.06.29~5d7be43f-r2",
+    "upstream_fix": "1e7cc9f5804f00c7816b7710985a1198faafdc45"
+  },
   "theme": {
     "version": "1.4.12-r1",
     "sha256": "be3eb7396248b919cf506713a974d59f5044726528c53ef3761ff1a90bf1fe10"
@@ -15,6 +23,11 @@
     "sha256": "2e1c020e76a24850e2a8788d48afd26b535d7eedbfc210e45b151b68dab143fb"
   },
   "sources": {
+    "base_recipes": {
+      "repository": "immortalwrt/immortalwrt",
+      "commit": "4fc16f2985a358bd43bb522e43f05395fcbd6ed5",
+      "paths": ["/package/"]
+    },
     "luci_i18n": {
       "repository": "immortalwrt/luci",
       "commit": "289da3f6a822befafe96cf2142215219db9f42ae",

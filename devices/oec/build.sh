@@ -48,6 +48,6 @@ images=("$packager"/openwrt/out/*"${board}"_k"${kernel}"_*.img.gz)
 sudo bash "$profile/verify-image.sh" "${images[0]}" "$kernel" "$builder" "$packager/apioai-files"
 sudo mv -- "${images[0]}" "results/apioai-wrt_oec_${board}_k${kernel}_${commit:0:10}.img.gz"
 sudo chown -R "$(id -u):$(id -g)" results
-cp "$builder"/packages/{luci-theme-apioai-wrt-ui,oec-luci-light}-*.apk results/
+cp "$builder"/packages/{luci-theme-apioai-wrt-ui,oec-luci-light,odhcpd-ipv6only}-*.apk results/
 cp "$packager/apioai-files/etc/apioai-release.json" results/build-info.json
 (cd results && sha256sum -- *.img.gz *.apk *.tar.gz *.json *.txt > SHA256SUMS)

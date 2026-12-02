@@ -148,6 +148,12 @@ file "$root/etc/openclash/core/clash_meta" | grep -i 'aarch64'
 apk="$builder/staging_dir/host/bin/apk"
 "$apk" --root "$root" --no-network query --format json --fields name,version --all-matches --installed '*' > results/packages.json
 jq -r '.[] | .name' results/packages.json | sort -u > "$work/names"
+odhcpd_version=$(jq -er '.odhcpd.version' "$root/etc/apioai-release.json")
+jq -e --arg v "$odhcpd_version" '[.[] | select(.name == "odhcpd-ipv6only") | .version] == [$v]' results/packages.json
+mkdir "$work/odhcpd"
+"$apk" extract --allow-untrusted --no-chown --destination "$work/odhcpd" "$builder/packages/odhcpd-ipv6only-$odhcpd_version.apk"
+cmp "$work/odhcpd/usr/sbin/odhcpd" "$root/usr/sbin/odhcpd"
+grep -aqF 'Failed to recvmsg %d (%m)' "$root/usr/sbin/odhcpd"
 [[ $(grep '^luci-theme-' "$work/names") == luci-theme-apioai-wrt-ui ]]
 if grep -Eq '^luci-.*argon' "$work/names"; then exit 1; fi
 if grep -Eq '^luci-(app-amlogic|i18n-amlogic-.*)$' "$work/names"; then exit 1; fi

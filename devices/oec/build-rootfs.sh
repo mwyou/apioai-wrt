@@ -23,6 +23,11 @@ fetch "https://downloads.immortalwrt.org/releases/$version/targets/armsr/armv8/$
 tar --zstd -xf "$scratch/$ib" -C "$builder" --strip-components=1
 mkdir -p "$builder/packages" "$builder/files/etc/openclash/core"
 
+sdk=$(jq -er '.sdk.filename' "$profile/profile.json")
+fetch "https://downloads.immortalwrt.org/releases/$version/targets/armsr/armv8/$sdk" "$scratch/$sdk" \
+    "$(jq -er '.sdk.sha256' "$profile/profile.json")"
+bash "$profile/build-odhcpd.sh" "$scratch/$sdk" "$builder/packages"
+
 # Compile the same gettext catalog LuCI serves to its browser code.
 po2lmo="$builder/staging_dir/host/bin/po2lmo"
 if [[ ! -x "$po2lmo" ]]; then
