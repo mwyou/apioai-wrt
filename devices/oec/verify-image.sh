@@ -66,7 +66,7 @@ for view in network/dhcp.js status/include/40_dhcp.js; do
     grep -Fq 'leaseActions.actions(lease,false)' "$views/$view"
     grep -Fq 'leaseActions.actions(lease,true)' "$views/$view"
 done
-for asset in www/luci-static/resources/{oec/leases,view/ttyd/term}.js usr/share/rpcd/acl.d/oecwrt-{leases,terminal}.json; do
+for asset in www/luci-static/resources/{oec/leases,view/ttyd/term,view/cloudflared/log,view/cloudflared/tunnels}.js usr/share/rpcd/acl.d/oecwrt-{leases,terminal}.json; do
     cmp "devices/oec/files/$asset" "$root/$asset"
 done
 release="$root/etc/flippy-openwrt-release"

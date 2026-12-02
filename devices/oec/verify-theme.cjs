@@ -277,6 +277,22 @@ async function verifyLeaseActions(page, table) {
         await page.getByText('已安装', { exact: true }).first().waitFor();
         assert.equal(await page.locator('.ag-heading h1').innerText(), '软件包');
         await page.getByRole('button', { name: /上传软件包/ }).waitFor();
+        await page.goto(base + 'admin/vpn/cloudflared/tunnels');
+        await page.getByText(/cert\.pem/).waitFor();
+        await page.goto(base + 'admin/vpn/cloudflared/log');
+        await page.locator('#syslog[placeholder]').waitFor();
+        assert.equal(await page.locator('#syslog').inputValue(), '');
+        const previousSize = page.viewportSize();
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto(base + 'admin/status/processes');
+        const processes = page.locator('#view table.table');
+        await processes.locator('tr td:nth-child(3)').first().waitFor();
+        assert.ok(await processes.evaluate(t => {
+            const command = t.rows[0].cells[2], viewport = t.closest('.ag-content-scroll');
+            t.scrollLeft = t.scrollWidth;
+            return command.offsetWidth >= 200 && t.scrollLeft > 0 && viewport.scrollWidth <= viewport.clientWidth + 1;
+        }), 'Process commands and the final action column should stay readable on mobile');
+        await page.setViewportSize(previousSize);
         await menu.locator('a[href$="/admin/network/network"]').click();
         await headerTabs.getByRole('button', { name: '接口', exact: true }).click();
         const lan = page.locator('#cbi-network-lan');
