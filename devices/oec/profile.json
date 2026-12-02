@@ -20,7 +20,7 @@
     "version": "6.12.81",
     "repository": "ophub/kernel",
     "tag": "kernel_rk35xx",
-    "sha256": "2e1c020e76a24850e2a8788d48afd26b535d7eedbfc210e45b151b68dab143fb"
+    "sha256": "8a4050956d82a76ee99c02d0f216ce622d73e606b9cd9ccd88df6cd04b4fb867"
   },
   "sources": {
     "base_recipes": {
