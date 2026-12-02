@@ -13,39 +13,70 @@ async function verifyTraffic(page) {
     assert.equal(await live.getAttribute('aria-pressed'), 'true');
     await card.getByText('当前下载', { exact: true }).waitFor();
     await card.getByText('usb0 · 每 3 秒更新', { exact: true }).waitFor();
-    const lanTab = await page.context().newPage();
-    await lanTab.goto(page.url());
-    const lanCard = lanTab.locator('.ag-traffic');
-    const picker = lanCard.getByRole('combobox', { name: '流量接口' });
+    const picker = card.getByRole('combobox', { name: '流量接口' });
     await picker.selectOption('br-lan');
-    await lanTab.reload();
-    await lanCard.getByText('当前接收 RX', { exact: true }).waitFor();
+    await page.reload();
+    await card.getByText('当前接收 RX', { exact: true }).waitFor();
     assert.equal(await picker.inputValue(), 'br-lan');
-    await lanCard.getByText('br-lan · 每 3 秒更新', { exact: true }).waitFor();
+    await card.getByText('br-lan · 每 3 秒更新', { exact: true }).waitFor();
+    for (const hours of [1, 6, 24]) {
+        await card.getByRole('button', { name: hours + ' 小时', exact: true }).click();
+        await card.getByText('平均发送 TX', { exact: true }).waitFor();
+        await card.getByText(/br-lan · 已采样/).waitFor();
+    }
+    await picker.selectOption('');
+    await live.click();
+    async function kernelBytes() {
+        const {stdout} = await execFile('ip', ['-j', '-s', 'link', 'show']);
+        return Object.fromEntries(JSON.parse(stdout).filter(d => ['usb0','eth0','br-lan'].includes(d.ifname)).map(d => {
+            const stats = d.stats64 || d.stats;
+            return [d.ifname, [stats.rx.bytes, stats.tx.bytes]];
+        }));
+    }
     const readRates = (phase) => {
         const [rx, tx] = [...document.querySelectorAll('.ag-traffic .ag-rates strong')].map(el => Number(el.textContent));
         if (phase === 'idle') return Number.isFinite(rx) && rx < 1 && { rx, tx };
         return (phase === 'LAN' ? tx >= 3 && tx > rx * 3 : rx >= 3 && rx > tx * 3) && { rx, tx };
     };
-    const [wanSample, lanSample] = await Promise.all([
-        page.waitForFunction(readRates, 'WAN', { timeout: 30000 }).then(async handle => {
-            const rates = await handle.jsonValue();
+    const before = await kernelBytes();
+    const [samples] = await Promise.all([
+        (async () => {
+            const wan = await (await page.waitForFunction(readRates, 'WAN')).jsonValue();
             if (process.env.OEC_UI_SHOTS)
                 await card.screenshot({ path: path.join(process.env.OEC_UI_SHOTS, 'traffic-live.png') });
-            return rates;
-        }),
-        lanTab.waitForFunction(readRates, 'LAN', { timeout: 30000 }).then(h => h.jsonValue()),
-        execFile('ip', ['netns', 'exec', 'client', 'curl', '-4fsS', '--noproxy', '*', '--max-time', '30', '--limit-rate', '1M',
+            await picker.selectOption('eth0');
+            const lan = await (await page.waitForFunction(readRates, 'LAN')).jsonValue();
+            await picker.selectOption('br-lan');
+            await card.getByText('br-lan · 每 3 秒更新', { exact:true }).waitFor();
+            // Flow offload can bypass the bridge master. Match its own
+            // kernel samples; the two physical ports above measure wire traffic.
+            const bridge = await page.evaluate(async () => {
+                const shown = [...document.querySelectorAll('.ag-traffic .ag-rates strong')].map(el => +el.textContent);
+                const rpc = await L.require('rpc');
+                const get = rpc.declare({object:'luci', method:'getRealtimeStats', params:['mode','device'], expect:{result:[]}});
+                const rows = (await get('interface','br-lan')).slice(-10);
+                const matched = rows.some((r,i) => {
+                    if (!i) return false;
+                    const prev = rows[i-1], dt = r[0]-prev[0];
+                    return dt > 0 && dt <= 2 && [1,3].every((field,j) =>
+                        Math.abs((r[field]-prev[field])*8/dt/1e6 - shown[j]) <= .0051);
+                });
+                return {shown, matched};
+            });
+            assert.ok(bridge.matched, 'Displayed bridge rates match the bridge collector');
+            return {wan, lan, bridge:bridge.shown};
+        })(),
+        execFile('ip', ['netns', 'exec', 'client', 'curl', '-4fsS', '--noproxy', '*', '--max-time', '60', '--limit-rate', '1M',
             '--output', '/dev/null', process.env.OEC_TEST_DOWNLOAD])
     ]);
+    const after = await kernelBytes();
+    const bytes = Object.fromEntries(Object.entries(after).map(([name,pair]) =>
+        [name, pair.map((n,i) => n-before[name][i])]));
+    console.log('Client download, interface deltas [RX bytes, TX bytes]', JSON.stringify(bytes), 'dashboard Mbps', samples);
+    assert.ok(bytes.usb0[0] >= 32*1024*1024 && bytes.eth0[1] >= 32*1024*1024);
+    await picker.selectOption('');
     const idle = await page.waitForFunction(readRates, 'idle');
-    console.log('One client download (Mbps), upstream RX', wanSample, 'LAN TX', lanSample, 'idle', await idle.jsonValue());
-    for (const hours of [1, 6, 24]) {
-        await lanCard.getByRole('button', { name: hours + ' 小时', exact: true }).click();
-        await lanCard.getByText('平均发送 TX', { exact: true }).waitFor();
-        await lanCard.getByText(/br-lan · 已采样/).waitFor();
-    }
-    await lanTab.close();
+    console.log('Upstream after download (Mbps)', await idle.jsonValue());
     const original = page.viewportSize();
     for (const width of [320, 390, original.width]) {
         await page.setViewportSize({ width, height: original.height });
@@ -129,8 +160,7 @@ async function verifyEventLabels(page) {
     if (shots) fs.mkdirSync(shots, { recursive: true });
     let page;
     try {
-        const context = await browser.newContext({ viewport: { width: 1320, height: 820 }, colorScheme: 'light' });
-        page = await context.newPage();
+        page = await browser.newPage({ viewport: { width: 1320, height: 820 }, colorScheme: 'light' });
         page.setDefaultTimeout(35000);
         page.on('pageerror', (e) => errors.push(e.message));
         await page.goto(base + 'admin/status/overview');

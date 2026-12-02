@@ -216,7 +216,7 @@ exercise_wired_roles() {
     verify_port_inventory
     await_check 'first USB WAN history sample' guest grep -Eq ' @usb0 [0-9]+ [0-9]+ wan$' /tmp/apioai-traffic/history
     guest grep -Eq ' @br-lan [0-9]+ [0-9]+ -$' /tmp/apioai-traffic/history
-    truncate -s 12M "$work/phone/traffic.bin"
+    truncate -s 32M "$work/phone/traffic.bin"
     OEC_TEST_DOWNLOAD="http://$probe_ip:8000/traffic.bin" \
     OEC_TEST_LEASE=$(cut -d' ' -f1 "$root/tmp/client-lease") node devices/oec/verify-theme.cjs < "$root/tmp/ci-password"
     await_check 'browser-applied routing profile' guest flock -n /var/lock/oec-mode.lock true
