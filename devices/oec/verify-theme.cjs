@@ -129,7 +129,8 @@ async function verifyEventLabels(page) {
     if (shots) fs.mkdirSync(shots, { recursive: true });
     let page;
     try {
-        page = await browser.newPage({ viewport: { width: 1320, height: 820 }, colorScheme: 'light' });
+        const context = await browser.newContext({ viewport: { width: 1320, height: 820 }, colorScheme: 'light' });
+        page = await context.newPage();
         page.setDefaultTimeout(35000);
         page.on('pageerror', (e) => errors.push(e.message));
         await page.goto(base + 'admin/status/overview');
