@@ -7,28 +7,39 @@ const execFile = require('node:util').promisify(require('node:child_process').ex
 const { chromium } = require('playwright-core');
 const base = 'http://127.0.0.1:8081/cgi-bin/luci/';
 
-async function verifyInterfaceColumns(dashboard, dhcpEnabled) {
+async function verifyInterfaceColumns(dashboard, dhcpEnabled, stacked = false) {
     const card = dashboard.locator('.ag-ports');
     const lan = card.getByRole('region', { name: 'LAN', exact: true });
     await lan.locator('.ag-interface-facts').getByText(dhcpEnabled ? '已启用' : '已关闭', { exact: true }).waitFor();
     const columns = await card.locator('.ag-interface-group').evaluateAll(groups => groups.map(group => {
         const head = group.querySelector('.ag-interface-head');
         const title = head.querySelector('h3').getBoundingClientRect();
+        const headingIconSize = parseFloat(getComputedStyle(head.querySelector('.ag-icon')).fontSize);
         const rows = [...group.querySelectorAll('.ag-iface-row')];
+        const bounds = group.getBoundingClientRect();
         return {
             name: group.getAttribute('aria-label'),
+            left: bounds.left, right: bounds.right, top: bounds.top, bottom: bounds.bottom,
             rule: head.getBoundingClientRect().bottom,
             titleCenter: (title.top + title.bottom) / 2,
             body: group.querySelector('.ag-interface-list').getBoundingClientRect().top,
-            styled: getComputedStyle(head).borderBottomWidth === '1px' && rows.every(row =>
-                row.querySelector('.ag-tile .ag-icon') && getComputedStyle(row).borderBottomWidth === '0px')
+            styled: getComputedStyle(head).borderBottomWidth === '1px' && rows.every(row => {
+                const tile = row.querySelector('.ag-tile');
+                return tile?.querySelector('.ag-icon') && headingIconSize > tile.getBoundingClientRect().width &&
+                    getComputedStyle(row).borderBottomWidth === '0px';
+            })
         };
     }));
     assert.deepEqual(columns.map(column => column.name), ['WAN', 'LAN', '其他服务口']);
-    for (const column of columns) {
+    for (const [index, column] of columns.entries()) {
         assert.ok(column.styled);
-        assert.ok(Math.abs(column.rule - columns[0].rule) <= 1 && Math.abs(column.body - column.rule) <= 1);
-        assert.ok(Math.abs(column.titleCenter - columns[0].titleCenter) <= 1);
+        assert.ok(Math.abs(column.body - column.rule) <= 1);
+        if (stacked) {
+            assert.ok(Math.abs(column.left - columns[0].left) <= 1 && Math.abs(column.right - columns[0].right) <= 1);
+            assert.ok(!index || column.top >= columns[index - 1].bottom);
+        } else {
+            assert.ok(Math.abs(column.rule - columns[0].rule) <= 1 && Math.abs(column.titleCenter - columns[0].titleCenter) <= 1);
+        }
     }
     return card;
 }
@@ -51,6 +62,9 @@ async function verifyBypassOverview(dashboard, mode, address, shots) {
         assert.equal(await unused.locator('.ag-state').textContent(), '未启用');
     }
     if (shots) await card.screenshot({ path: path.join(shots, 'overview-bypass-' + mode + '.png') });
+    await dashboard.page().setViewportSize({ width: 390, height: 844 });
+    await verifyInterfaceColumns(dashboard, false, true);
+    if (shots) await card.screenshot({ path: path.join(shots, 'overview-bypass-' + mode + '-mobile.png') });
     await link.click();
     const detail = dashboard.page().locator('#modal_overlay .ag-port-dialog');
     await detail.getByText(address, { exact: true }).waitFor();
@@ -362,6 +376,7 @@ async function verifyEventLabels(page) {
         assert.ok(gaps.every(px => px >= 12), 'Dashboard card rows must stay separated');
         if (shots) await page.screenshot({ path: path.join(shots, 'desktop.png') });
         await page.setViewportSize({ width: 390, height: 844 });
+        await verifyInterfaceColumns(dashboard, true, true);
         assert.deepEqual(await summary.evaluate(summaryBorders), [['0px', '1px'], ['0px', '1px']]);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         assert.ok(await sidebar.evaluate(el => el.offsetHeight < innerHeight / 2));
