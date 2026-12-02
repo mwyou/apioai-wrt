@@ -168,6 +168,31 @@ LEASE
     cat "$root/tmp/client-lease"
 }
 
+verify_port_inventory() (
+    # Give the packaged RPC the sysfs layout observed on the OEC. Use an
+    # isolated mount namespace so the forwarding lab continues to see veths.
+    local fixture="$work/net-class" n idx=10
+    for n in eth0 usb0 wlan0 br-lan docker0 lo; do
+        mkdir -p "$fixture/$n"
+        echo "$((++idx))" > "$fixture/$n/ifindex"
+        echo 1 > "$fixture/$n/type"
+        echo up > "$fixture/$n/operstate"
+    done
+    for n in eth0 usb0 wlan0; do mkdir "$fixture/$n/device"; done
+    ln -s /sys/bus/platform "$fixture/eth0/device/subsystem"
+    ln -s /sys/bus/platform/drivers/rk_gmac-dwmac "$fixture/eth0/device/driver"
+    ln -s /sys/bus/usb "$fixture/usb0/device/subsystem"
+    ln -s /sys/bus/usb/drivers/rndis_host "$fixture/usb0/device/driver"
+    ln -s /sys/bus/usb "$fixture/wlan0/device/subsystem"
+    mkdir "$fixture/wlan0/wireless"
+    unshare -m --propagation private sh -ec '
+        mount --bind "$2" "$1/sys/class/net"
+        chroot "$1" /usr/libexec/rpcd/apioai.network call devices
+    ' sh "$root" "$fixture" | jq -e '.devices | .eth0.port == "ethernet" and
+        .usb0.port == "usb" and .usb0.driver == "rndis_host" and (.wlan0.port == null) and
+        (."br-lan".port == null) and (.docker0.port == null) and (has("lo") | not)'
+)
+
 exercise_wired_roles() {
     local original='{"mode":"router","ip":"192.168.1.1","mask":"255.255.255.0","start":"192.168.1.100","end":"192.168.1.249"}'
     await_check 'first boot router without USB' has_address 192.168.1.1/24
@@ -188,7 +213,9 @@ exercise_wired_roles() {
     submit_mode '{"mode":"static","ip":"10.46.0.7","mask":"255.255.255.0","gateway":"10.99.0.1"}' | jq -e 'has("error")'
     submit_mode '{"mode":"router","ip":"192.168.1.1","mask":"255.255.255.0","start":"192.168.1.1","end":"192.168.1.30"}' | jq -e 'has("error")'
     guest /etc/init.d/apioai-traffic start
-    await_check 'first real USB traffic sample' guest test -s /tmp/apioai-traffic/history
+    verify_port_inventory
+    await_check 'first USB WAN history sample' guest grep -Eq ' @usb0 [0-9]+ [0-9]+ wan$' /tmp/apioai-traffic/history
+    guest grep -Eq ' @br-lan [0-9]+ [0-9]+ -$' /tmp/apioai-traffic/history
     truncate -s 12M "$work/phone/traffic.bin"
     OEC_TEST_DOWNLOAD="http://$probe_ip:8000/traffic.bin" \
     OEC_TEST_LEASE=$(cut -d' ' -f1 "$root/tmp/client-lease") node devices/oec/verify-theme.cjs < "$root/tmp/ci-password"

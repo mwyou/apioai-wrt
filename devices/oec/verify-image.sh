@@ -173,6 +173,7 @@ mkdir "$work/staging"
 [[ -L "$root/etc/rc.d/S98apioai-traffic" && -x "$root/usr/libexec/apioai-traffic" ]]
 [[ -L "$root/etc/rc.d/S98apioai-accelerators" && -x "$root/etc/init.d/apioai-accelerators" ]]
 test -x "$root/usr/libexec/rpcd/apioai.accelerators"
+test -x "$root/usr/libexec/rpcd/apioai.network"
 test -s "$root/www/luci-static/resources/apioai/accelerators.js"
 theme_pkgs=("$builder"/packages/luci-theme-apioai-wrt-ui-*.apk)
 [[ ${#theme_pkgs[@]} == 1 ]]

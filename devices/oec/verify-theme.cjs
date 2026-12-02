@@ -13,28 +13,45 @@ async function verifyTraffic(page) {
     assert.equal(await live.getAttribute('aria-pressed'), 'true');
     await card.getByText('当前下载', { exact: true }).waitFor();
     await card.getByText('usb0 · 每 3 秒更新', { exact: true }).waitFor();
+    const lanTab = await page.context().newPage();
+    await lanTab.goto(page.url());
+    const lanCard = lanTab.locator('.ag-traffic');
+    const picker = lanCard.getByRole('combobox', { name: '流量接口' });
+    await picker.selectOption('br-lan');
+    await lanTab.reload();
+    await lanCard.getByText('当前接收 RX', { exact: true }).waitFor();
+    assert.equal(await picker.inputValue(), 'br-lan');
+    await lanCard.getByText('br-lan · 每 3 秒更新', { exact: true }).waitFor();
     const readRates = (phase) => {
         const [rx, tx] = [...document.querySelectorAll('.ag-traffic .ag-rates strong')].map(el => Number(el.textContent));
-        return (phase === 'busy' ? rx >= 3 && rx > tx * 3 : rx < 1) && { rx, tx };
+        if (phase === 'idle') return Number.isFinite(rx) && rx < 1 && { rx, tx };
+        return (phase === 'LAN' ? tx >= 3 && tx > rx * 3 : rx >= 3 && rx > tx * 3) && { rx, tx };
     };
-    const [sample] = await Promise.all([
-        page.waitForFunction(readRates, 'busy', { timeout: 30000 }).then(async handle => {
+    const [wanSample, lanSample] = await Promise.all([
+        page.waitForFunction(readRates, 'WAN', { timeout: 30000 }).then(async handle => {
             const rates = await handle.jsonValue();
             if (process.env.OEC_UI_SHOTS)
                 await card.screenshot({ path: path.join(process.env.OEC_UI_SHOTS, 'traffic-live.png') });
             return rates;
         }),
+        lanTab.waitForFunction(readRates, 'LAN', { timeout: 30000 }).then(h => h.jsonValue()),
         execFile('ip', ['netns', 'exec', 'client', 'curl', '-4fsS', '--noproxy', '*', '--max-time', '30', '--limit-rate', '1M',
             '--output', '/dev/null', process.env.OEC_TEST_DOWNLOAD])
     ]);
     const idle = await page.waitForFunction(readRates, 'idle');
-    console.log('USB WAN download test (Mbps): under load', sample, 'afterwards', await idle.jsonValue());
+    console.log('One client download (Mbps), upstream RX', wanSample, 'LAN TX', lanSample, 'idle', await idle.jsonValue());
+    for (const hours of [1, 6, 24]) {
+        await lanCard.getByRole('button', { name: hours + ' 小时', exact: true }).click();
+        await lanCard.getByText('平均发送 TX', { exact: true }).waitFor();
+        await lanCard.getByText(/br-lan · 已采样/).waitFor();
+    }
+    await lanTab.close();
     const original = page.viewportSize();
     for (const width of [320, 390, original.width]) {
         await page.setViewportSize({ width, height: original.height });
         assert.ok(await card.evaluate(el => {
-            const box = el.getBoundingClientRect(), buttons = [...el.querySelectorAll('.ag-periods button')];
-            return buttons.length === 4 && buttons.every(b => {
+            const box = el.getBoundingClientRect(), controls = [...el.querySelectorAll('select, .ag-periods button')];
+            return controls.length === 5 && controls.every(b => {
                 const r = b.getBoundingClientRect();
                 return r.width > 0 && r.left >= box.left && r.right <= box.right + 1;
             });
