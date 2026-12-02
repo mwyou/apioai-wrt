@@ -16,6 +16,20 @@ return dm.dv.extend({
 		const refresh = E('button', { type: 'button', class: 'btn cbi-button', click: reload }, [_('Refresh')]);
 		const cell = value => E('td', { class: 'td' }, [String(value ?? '')]);
 
+		function actionCell(event) {
+			const raw = String(event.Action ?? '');
+			const separator = raw.indexOf(':');
+			const name = separator < 0 ? raw : raw.slice(0, separator);
+			const label = dm.Types[event.Type]?.sub?.[name]?.i18n || name;
+			const token = E('span', { style: 'white-space:nowrap', title: name }, [label]);
+			const children = [token];
+			if (separator >= 0) {
+				token.append(':');
+				children.push(E('wbr'), raw.slice(separator + 1));
+			}
+			return E('td', { class: 'td', 'data-name': 'action' }, children);
+		}
+
 		const filter = () => {
 			const start = from.value ? new Date(from.value).getTime() / 1000 : -Infinity;
 			const end = to.value ? new Date(to.value).getTime() / 1000 : Infinity;
@@ -23,7 +37,7 @@ return dm.dv.extend({
 				(!action.value || event.Action?.split(':')[0] === action.value) && event.time >= start && event.time <= end);
 			rows.replaceChildren(...visible.map(event => E('tr', { class: 'tr' }, [
 				cell(new Date(event.time * 1000).toLocaleString()), cell(dm.Types[event.Type]?.i18n || event.Type),
-				cell(event.Action), cell(this.objectToText(event.Actor)), cell(event.scope)
+				actionCell(event), cell(this.objectToText(event.Actor)), cell(event.scope)
 			])));
 			if (!visible.length)
 				rows.appendChild(E('tr', { class: 'tr' }, [E('td', { class: 'td', colspan: 5 }, [_('No events found')])]));
@@ -84,7 +98,7 @@ return dm.dv.extend({
 			E('div', { class: 'cbi-section' }, [field(_('Type'), type), field(_('Subtype'), action),
 				field(_('From'), from, timeButton(from, _('Now'), () => new Date()), timeButton(from, '0', () => new Date(0))),
 				field(_('To'), to, timeButton(to, _('Now'), () => new Date())), refresh, ' ', status]),
-			E('div', { class: 'cbi-section' }, [E('table', { class: 'table' }, [E('thead', {}, [E('tr', { class: 'tr' },
+			E('div', { class: 'cbi-section', style: 'min-width:0;overflow-x:auto' }, [E('table', { class: 'table' }, [E('thead', {}, [E('tr', { class: 'tr' },
 				[_('Time'), _('Type'), _('Action'), _('Actor'), _('Scope')].map(label => E('th', { class: 'th' }, [label])))]), rows])]),
 			E('div', { class: 'cbi-section' }, [E('h3', {}, [_('Operational Output')]), raw])
 		]);

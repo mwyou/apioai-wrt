@@ -23,6 +23,17 @@ fetch "https://downloads.immortalwrt.org/releases/$version/targets/armsr/armv8/$
 tar --zstd -xf "$scratch/$ib" -C "$builder" --strip-components=1
 mkdir -p "$builder/packages" "$builder/files/etc/openclash/core"
 
+# Compile the same gettext catalog LuCI serves to its browser code.
+po2lmo="$builder/staging_dir/host/bin/po2lmo"
+if [[ ! -x "$po2lmo" ]]; then
+    bash "$root/scripts/checkout-source.sh" "$profile/profile.json" luci_i18n "$scratch/luci"
+    make -C "$scratch/luci/modules/luci-base/src" po2lmo
+    po2lmo="$scratch/luci/modules/luci-base/src/po2lmo"
+fi
+i18n="$packager/apioai-files/usr/lib/lua/luci/i18n"
+mkdir -p "$i18n"
+"$po2lmo" "$profile/po/zh_Hans/oec-front-led.po" "$i18n/oec-front-led.zh-cn.lmo"
+
 # Install the same architecture-independent theme distributed by its upstream.
 theme=luci-theme-apioai-wrt-ui
 theme_version=$(jq -er '.theme.version' "$profile/profile.json")

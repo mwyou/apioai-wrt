@@ -15,6 +15,11 @@
     "sha256": "2e1c020e76a24850e2a8788d48afd26b535d7eedbfc210e45b151b68dab143fb"
   },
   "sources": {
+    "luci_i18n": {
+      "repository": "immortalwrt/luci",
+      "commit": "289da3f6a822befafe96cf2142215219db9f42ae",
+      "paths": ["/modules/luci-base/src/"]
+    },
     "packager": {
       "repository": "ophub/amlogic-s9xxx-openwrt",
       "commit": "64d2b8cd56caeb8575be9e30b6edeb300970d663",

@@ -21,6 +21,44 @@ async function verifyLeaseActions(page, table) {
     await content.evaluate((el, top) => el.scrollTo({ top, behavior: 'instant' }), previousTop);
 }
 
+async function verifyEventLabels(page) {
+    await page.goto(base + 'admin/services/dockerman/events');
+    const refresh = page.locator('#view').getByRole('button', { name: /^(立即刷新|刷新|Refresh)$/ });
+    await refresh.waitFor();
+    const detail = ' /bin/echo ' + 'x'.repeat(280);
+    const actions = ['create', 'future_action', 'exec_start:' + detail];
+    await page.evaluate(async actions => {
+        const fs = await L.require('fs');
+        const exec = fs.exec.bind(fs);
+        const stdout = actions.map(Action => JSON.stringify({
+            Type: 'container', Action, Actor: { ID: 'demo', Attributes: {} }, scope: 'local', time: 1
+        })).join('\n');
+        fs.exec = (command, ...args) => command === '/usr/libexec/oec-docker-events'
+            ? Promise.resolve({ code: 0, stdout }) : exec(command, ...args);
+    }, actions);
+    await refresh.click();
+    const tokens = page.locator('td[data-name=action] > span');
+    await tokens.nth(2).waitFor();
+    assert.deepEqual((await tokens.allTextContents()).slice(0, 2), ['创建', 'future_action']);
+    assert.equal(await tokens.last().getAttribute('title'), 'exec_start');
+    assert.ok((await tokens.last().locator('..').textContent()).endsWith(':' + detail));
+    const originalSize = page.viewportSize();
+    for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 840 });
+        assert.ok(await tokens.evaluateAll(spans => spans.every(span => {
+            const range = document.createRange();
+            range.selectNodeContents(span);
+            const rects = Array.from(range.getClientRects());
+            return rects.length && rects.every(rect => Math.abs(rect.top - rects[0].top) < 1);
+        })), 'Docker action names must fit on a single line');
+        assert.ok(await page.locator('.ag-content-scroll').evaluate(el => el.scrollWidth <= el.clientWidth + 2));
+    }
+    await page.setViewportSize(originalSize);
+    await page.locator('#event-type-filter').selectOption('container');
+    await page.locator('#event-subtype-filter').selectOption('exec_start');
+    assert.deepEqual(JSON.parse(await page.locator('#view textarea[readonly]').inputValue()).map(e => e.Action), [actions[2]]);
+}
+
 (async () => {
     const password = fs.readFileSync(0, 'utf8');
     const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage'] });
@@ -282,6 +320,9 @@ async function verifyLeaseActions(page, table) {
         await page.goto(base + 'admin/vpn/cloudflared/log');
         await page.locator('#syslog[placeholder]').waitFor();
         assert.equal(await page.locator('#syslog').inputValue(), '');
+        assert.deepEqual(await page.evaluate(() => ['Red', 'Green', 'Blue', 'Brightness'].map(k => _(k))),
+            ['红色', '绿色', '蓝色', '亮度']);
+        await verifyEventLabels(page);
         const previousSize = page.viewportSize();
         await page.setViewportSize({ width: 390, height: 844 });
         await page.goto(base + 'admin/status/processes');
