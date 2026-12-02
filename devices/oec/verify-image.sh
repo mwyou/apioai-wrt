@@ -114,7 +114,8 @@ tar -C "$root" -czf results/OECWRT-LuCI-events-cpu.tar.gz "${hotfix[@]}"
 led_catalog=usr/lib/lua/luci/i18n/oec-front-led.zh-cn.lmo
 test -s "$root/$led_catalog"
 tar -C "$root" -czf results/OEC-LuCI-led-events.tar.gz \
-    "$led_catalog" www/luci-static/resources/view/dockerman/events.js
+    "$led_catalog" www/luci-static/resources/view/system/led-trigger/default-on.js \
+    www/luci-static/resources/view/dockerman/events.js
 jq -e '."admin/services/dockerman/compose".action.path == "dockerman/compose"' \
     "$root/usr/share/luci/menu.d/oecwrt-compose.json" >/dev/null
 bash devices/oec/verify-front-led.sh "$work/boot/dtb/rockchip/rk3566-wxy-oec-turbo-4g.dtb" "$root" "$kernel_release" "$work"
