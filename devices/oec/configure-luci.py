@@ -72,6 +72,28 @@ def configure_leases(root):
     status.write_bytes(data.encode())
 
 
+def configure_easytier(root):
+    controller = root / "usr/lib/lua/luci/controller/easytier.lua"
+    data = controller.read_text(encoding="utf-8")
+    start = data.index('\tlocal cached_newtag = safe_read_file("/tmp/easytiernew.tag")')
+    end = data.index('\tlocal cached_tag = safe_read_file("/tmp/easytier.tag")', start)
+    if "https://api.github.com/repos/EasyTier/EasyTier/releases/latest" not in data[start:end]:
+        raise ValueError("Unsupported EasyTier version lookup")
+    # LuCI polls local service status every three seconds, including without a WAN.
+    data = data[:start] + r'''	e.etnewtag = (safe_read_file("/tmp/easytiernew.tag") or ""):gsub("[\r\n]+", "")
+	if e.etnewtag == "" then
+		local last = tonumber(safe_read_file("/var/run/apioai-easytier-version/attempt")) or 0
+		local now = os.time()
+		if now < last or now - last >= 300 then
+			luci.sys.call("/usr/libexec/oec-easytier-version </dev/null >/dev/null 2>&1 &")
+		end
+	end
+
+''' + data[end:]
+    data = replace(data, 'rm -f /tmp/easytiernew.tag ', 'rm -f /var/run/apioai-easytier-version/attempt /tmp/easytiernew.tag ', 2)
+    controller.write_bytes(data.encode())
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     cli.add_argument("root", type=Path)
@@ -79,3 +101,4 @@ if __name__ == "__main__":
     args = cli.parse_args()
     configure_terminal(args.root, args.factory)
     configure_leases(args.root)
+    configure_easytier(args.root)

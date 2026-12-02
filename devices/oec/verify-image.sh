@@ -59,6 +59,8 @@ for helper in dhcp_release dhcp_release6; do
     file "$root/usr/libexec/oec-dhcp/$helper" | grep -qi 'aarch64'
 done
 views="$root/www/luci-static/resources/view"
+test -x "$root/usr/libexec/oec-easytier-version"
+grep -Fq '/usr/libexec/oec-easytier-version </dev/null' "$root/usr/lib/lua/luci/controller/easytier.lua"
 grep -Fq 'command=/usr/libexec/oec-ttyd-login' "$root/etc/init.d/ttyd"
 grep -Eq "option[[:space:]]+command[[:space:]]+'/bin/login -f root'" "$root/etc/config/ttyd"
 grep -Fq ".default='/bin/login -f root'" "$views/ttyd/config.js"

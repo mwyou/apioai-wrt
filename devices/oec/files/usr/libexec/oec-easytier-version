@@ -1,0 +1,20 @@
+#!/bin/sh
+# The shared release tag is auxiliary to the local Core and Web status.
+set -eu
+umask 077
+dir=/var/run/apioai-easytier-version
+mkdir -p "$dir"
+exec 9>"$dir/lock"
+flock -n 9 || exit 0
+[ ! -s /tmp/easytiernew.tag ] || exit 0
+now=$(date +%s)
+last=0
+if [ -s "$dir/attempt" ]; then read -r last <"$dir/attempt"; fi
+if [ "$now" -ge "$last" ] && [ $((now - last)) -lt 300 ]; then exit 0; fi
+printf '%s\n' "$now" >"$dir/attempt"
+reply=$(curl -fsSL --connect-timeout 2 --max-time 6 https://api.github.com/repos/EasyTier/EasyTier/releases/latest) || exit 0
+tag=$(printf '%s' "$reply" | jq -er '.tag_name | strings | select(test("^v?[0-9]+(\\.[0-9]+)+$")) | ltrimstr("v")') || exit 0
+tmp=$(mktemp /tmp/.easytier-tag.XXXXXX)
+trap 'rm -f "$tmp"' EXIT
+printf '%s\n' "$tag" >"$tmp"
+mv -f "$tmp" /tmp/easytiernew.tag
