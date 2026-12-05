@@ -138,6 +138,7 @@ async function verifyRefractionWidth(page, overview) {
     const settings = page.url();
     const width = page.getByRole('slider', {name: '折射宽度'});
     const strength = page.getByRole('slider', {name: '折射强度'});
+    const relief = page.getByRole('slider', {name: '底面起伏'});
     const panel = page.locator('.ag-material-panel');
     const set = (control, value) => control.evaluate((el, n) => {
         el.value = n;
@@ -156,8 +157,9 @@ async function verifyRefractionWidth(page, overview) {
         await el.scrollIntoViewIfNeeded();
         await frames();
         const b = await el.boundingBox();
-        const y = Math.round(b.y + b.height / 2) - 3;
-        const clips = [Math.round(b.x + 3), Math.round(b.x + b.width / 2) - 5].map(x => ({x, y, width: 10, height: 6}));
+        const y = Math.round(b.y + b.height / 2);
+        const clips = [{x: Math.round(b.x + 3), y: y - 3, width: 10, height: 6},
+            {x: Math.round(b.x + b.width / 2) - 16, y: y - 10, width: 32, height: 20}];
         const images = await Promise.all(clips.map(clip => page.screenshot({clip})));
         return page.evaluate(async data => {
             const ctx = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
@@ -168,9 +170,14 @@ async function verifyRefractionWidth(page, overview) {
             }));
         }, images.map(img => img.toString('base64')));
     }
+    const delta = (a, b) => a.reduce((sum, c, i) => sum + Math.abs(c - b[i]), 0) / a.length;
     const drops = [], cards = [];
-    for (const [w, s] of [[20, 0], [20, 100], [100, 100]]) {
-        await set(width, w); await set(strength, s);
+    const transparency = page.getByRole('slider', {name: '面板透明度'});
+    const original = await transparency.inputValue();
+    const mode = await page.getByLabel('外观模式').inputValue();
+    await set(transparency, 100);
+    for (const [w, s, r] of [[20, 0, 0], [20, 100, 0], [100, 100, 0], [100, 100, 100], [100, 300, 100]]) {
+        await set(width, w); await set(strength, s); await set(relief, r);
         await page.addStyleTag({content: '.ag-drop-stage::before {background-image:url("' + pattern + '")!important}.ag-drop-label{visibility:hidden}'});
         await set(width, w);
         await page.waitForFunction(url => document.querySelector('.ag-drop-stage')?.dropSurface?.image?.src === url, pattern);
@@ -180,18 +187,45 @@ async function verifyRefractionWidth(page, overview) {
         await card.locator('.ag-note').waitFor();
         await page.addStyleTag({content: 'body.ag-native::before {background:url("' + pattern + '") repeat !important}.ag-traffic>*{visibility:hidden!important}'});
         if (s) await page.waitForFunction(() => document.querySelector('.ag-traffic')?.style.getPropertyValue('--liquid-filter'));
+        if (!s) {
+            for (const mode of ['light', 'dark']) {
+                await page.evaluate(mode => apioaiAppearance.set(mode, false), mode);
+                const covered = (await sample(card))[1];
+                await card.evaluate(el => { el.style.opacity = '0'; });
+                const bare = (await sample(card))[1];
+                await card.evaluate(el => { el.style.opacity = ''; });
+                assert.deepEqual(covered, bare, '100% transparent clear glass transmits the wallpaper in ' + mode + ' mode');
+            }
+            await page.evaluate(() => apioaiAppearance.set('light', false));
+        }
         cards.push(await sample(card));
         await page.goto(settings);
         assert.equal(await width.inputValue(), String(w));
+        assert.equal(await strength.inputValue(), String(s));
+        assert.equal(await relief.inputValue(), String(r));
     }
-    for (const [name, [flat, narrow, full]] of [['preview', drops], ['card', cards]]) {
-        const delta = (a, b) => a.reduce((sum, c, i) => sum + Math.abs(c - b[i]), 0) / a.length;
+    for (const [name, [flat, narrow, full, uneven, strong]] of [['preview', drops], ['card', cards]]) {
         const edge = delta(flat[0], narrow[0]), centerNarrow = delta(flat[1], narrow[1]), centerFull = delta(flat[1], full[1]);
-        console.log('Refraction pixel differences', name, {edge, centerNarrow, centerFull});
+        const textured = delta(full[1], uneven[1]), amplified = delta(uneven[1], strong[1]);
+        console.log('Refraction pixel differences', name, {edge, centerNarrow, centerFull, textured, amplified});
         assert.ok(edge > 2 && centerNarrow < 6 && centerFull > centerNarrow + 7, name + ' bends across its centre only at full width');
+        assert.ok(textured > 4 && amplified > 4, name + ' renders the textured underside and strengths above 100%');
     }
+    const slopes = await page.evaluate(() => {
+        const lens = apioaiLiquidMaterial.refractionProfile(160, 80, 14), signs = new Set(), out = {};
+        for (let y = 60; y < 100; y += 4) for (let x = 100; x < 220; x += 4) {
+            lens.sample(x, y, 40, 0, 0, 1, out);
+            if (Math.abs(out.x) > .1 && Math.abs(out.y) > .1) signs.add([Math.sign(out.x), Math.sign(out.y)].join(','));
+        }
+        return signs.size;
+    });
+    assert.equal(slopes, 4, 'The underside deflects in all four directions within the same interior patch');
     await panel.getByRole('button', {name: '恢复默认'}).click();
     assert.equal(await width.inputValue(), '20');
+    assert.equal(await strength.inputValue(), '85');
+    assert.equal(await relief.inputValue(), '0');
+    await set(transparency, Number(original));
+    await page.getByLabel('外观模式').selectOption(mode);
 }
 
 async function verifyReadingContrast(page) {

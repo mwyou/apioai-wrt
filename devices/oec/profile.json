@@ -12,8 +12,8 @@
     "upstream_fix": "1e7cc9f5804f00c7816b7710985a1198faafdc45"
   },
   "theme": {
-    "version": "1.6.7-r1",
-    "sha256": "fc304f84dfc7ba8398f68f61053c98b9eef6755b86cb91dfb874e96cd8a61b25"
+    "version": "1.6.8-r1",
+    "sha256": "653f2a2498f1a46faf280118e84a07edb56fa6fa79bae065399670452230540b"
   },
   "board": "wxy-oect",
   "kernel": {
