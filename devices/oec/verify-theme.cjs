@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const execFile = require('node:util').promisify(require('node:child_process').execFile);
 const { chromium } = require('playwright-core');
+const { verifyPeriodDrag, verifyFont, verifyBaseColors } = require('./verify-appearance.cjs');
 const base = 'http://127.0.0.1:8081/cgi-bin/luci/';
 
 async function verifyInterfaceColumns(dashboard, dhcpEnabled, stacked = false) {
@@ -231,9 +232,10 @@ async function verifyPanelHeader(page) {
         const fade = getComputedStyle(el, '::before');
         const gutter = getComputedStyle(content);
         return moved && after.top === before.top && fade.content === 'none' && fade.maskImage === 'none' &&
-            after.bottom <= content.getBoundingClientRect().top && after.height <= 58 &&
+            after.bottom <= content.getBoundingClientRect().top && after.height >= 50 && after.height <= 70 &&
+            parseFloat(getComputedStyle(el).paddingBlockStart) >= 9 &&
             getComputedStyle(el.parentElement).overflow === 'visible' &&
-            parseFloat(gutter.paddingInlineStart) >= 6 && parseFloat(gutter.paddingBlockStart) >= 9;
+            parseFloat(gutter.paddingInlineStart) >= 6 && content.getBoundingClientRect().top - after.bottom >= 9;
     }), 'Overview has a compact header above the independent scrolling region');
 }
 
@@ -248,20 +250,45 @@ async function verifyWaterSettings(page) {
     assert.equal(await sample.getAttribute('data-shape'), 'circle');
     assert.equal(await panel.getByRole('button', {name:'磨砂', exact:true}).getAttribute('aria-pressed'), 'true');
     assert.equal(await panel.getByRole('slider', {name:'折射强度'}).inputValue(), '0');
-    assert.equal(await panel.locator('.ag-drop-skin').evaluate(el => el.style.getPropertyValue('--liquid-filter')), '');
+    assert.equal(await sample.evaluate(el => el.style.getPropertyValue('--liquid-filter')), '');
     await panel.getByRole('button', {name:'恢复默认'}).click();
-    await page.waitForFunction(() => document.querySelector('.ag-drop-skin')?.style.getPropertyValue('--liquid-filter'));
+    await page.waitForFunction(() => document.querySelector('.ag-drop-demo')?.style.getPropertyValue('--liquid-filter'));
     const separation = panel.getByRole('slider', {name:'水滴间距'});
+    await panel.locator('.ag-drop-stage[data-fusion=ready]').waitFor();
+    const surfaceCount = () => panel.locator('.ag-drop-surface').evaluate(el => {
+        const row = el.getContext('2d').getImageData(0, Math.floor(el.height / 2), el.width, 1).data;
+        let count = 0, inside = false;
+        for (let i = 3; i < row.length; i += 4) {
+            if (!inside && row[i] > 200) count++;
+            inside = row[i] > 200;
+        }
+        return count;
+    });
     await separation.focus();
     await page.keyboard.press('End');
-    assert.equal(await panel.locator('.ag-drop-bridge path').getAttribute('d'), null);
+    assert.equal(await surfaceCount(), 2);
     await panel.getByRole('button', {name:'恢复默认'}).click();
-    assert.ok(await panel.locator('.ag-drop-bridge path').getAttribute('d'));
+    assert.equal(await surfaceCount(), 1);
+    await sample.scrollIntoViewIfNeeded();
+    const rect = await sample.boundingBox();
+    const near = { x: Math.floor(rect.x - 9), y: Math.floor(rect.y + rect.height / 2 - 9), width: 22, height: 18 };
+    const far = { ...near, x: Math.floor(rect.x + rect.width * .70) };
+    const original = await Promise.all([near, far].map(clip => page.screenshot({ clip })));
+    const x = rect.x + 4, y = rect.y + rect.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 28, y - 8, { steps: 6 });
+    await page.waitForFunction(() => document.querySelector('.ag-drop-demo[data-water-contact]'));
+    const deformed = await Promise.all([near, far].map(clip => page.screenshot({ clip })));
+    assert.ok(!original[0].equals(deformed[0]) && original[1].equals(deformed[1]), 'Only the touched edge deforms');
+    await page.mouse.up();
+    await page.waitForFunction(() => !document.querySelector('[data-water-contact]'));
+    assert.ok(original[0].equals(await page.screenshot({ clip: near })), 'The original rim returns after release');
     await sample.focus();
     await page.keyboard.down('Space');
-    assert.ok(await panel.locator('.ag-drop-skin').evaluate(el => el.hasAttribute('data-water-contact')));
+    assert.ok(await sample.evaluate(el => el.hasAttribute('data-water-contact')));
     await page.keyboard.up('Space');
-    await page.waitForFunction(() => !document.querySelector('.ag-drop-skin')?.hasAttribute('data-water-contact'));
+    await page.waitForFunction(() => !document.querySelector('.ag-drop-demo')?.hasAttribute('data-water-contact'));
 }
 
 async function verifyDesigns(page, browser, shots) {
@@ -288,9 +315,29 @@ async function verifyDesigns(page, browser, shots) {
         await page.waitForFunction(id => document.documentElement.dataset.design === id, id);
         await page.getByRole('heading', { name, exact: true, level: 2 }).waitFor();
         assert.equal(await tile.getAttribute('aria-current'), 'true');
-        if (key === 'liquid-glass') await verifyWaterSettings(page);
+        if (key === 'liquid-glass') {
+            assert.equal(await page.locator('#ag-backdrop').inputValue(), 'alpine');
+            await page.waitForFunction(() => document.querySelector('.ag-drop-stage')?.dropSurface?.image?.naturalWidth > 1200);
+            await verifyWaterSettings(page);
+        }
         const hasTexture = ['apioai-liquid-glass', 'apioai-glassmorphism'].includes(id);
-        assert.equal(await page.locator('#ag-backdrop').count(), Number(hasTexture));
+        await verifyFont(page);
+        if (key === 'neumorphism') await verifyBaseColors(page);
+        assert.equal(await page.locator('#ag-backdrop option[value=optical]').count(), Number(hasTexture));
+        const transparency = page.getByRole('slider', { name: '面板透明度' });
+        const initialTransparency = await transparency.inputValue();
+        await transparency.focus();
+        await page.keyboard.press('End');
+        assert.equal(await transparency.inputValue(), '100');
+        await page.getByLabel('壁纸图片').setInputFiles({
+            name: 'wallpaper.png', mimeType: 'image/png', buffer: await page.locator('.ag-mark').first().screenshot()
+        });
+        await page.waitForFunction(() => document.documentElement.dataset.backdrop === 'custom');
+        await page.reload();
+        await page.waitForFunction(() => getComputedStyle(document.body, '::before').backgroundImage.includes('blob:'));
+        assert.equal(await transparency.inputValue(), '100');
+        await transparency.evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event('input', {bubbles:true})); }, initialTransparency);
+        await page.locator('#ag-backdrop').selectOption(hasTexture ? 'optical' : 'gradient');
         if (hasTexture) {
             await page.locator('#ag-backdrop').selectOption('gradient');
             await page.reload();
@@ -308,11 +355,13 @@ async function verifyDesigns(page, browser, shots) {
         }
         await page.goto(overview);
         const dashboard = page.locator('#ag-dashboard');
+        assert.equal(await page.locator('.ag-heading p').count(), 0);
         await verifyInterfaceColumns(dashboard, true);
         await page.locator('.ag-nav-group a').first().waitFor();
         await dashboard.locator('[data-module="10_system"] .table').waitFor();
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         if (key !== 'dream') await verifyPanelHeader(page);
+        const desktopHeaderHeight = (await page.locator('.ag-heading').boundingBox()).height;
         const sidebar = page.locator('.ag-sidebar');
         if (id === 'apioai-liquid-glass')
             await page.waitForFunction(() => getComputedStyle(document.querySelector('.ag-sidebar')).backdropFilter.includes('url('));
@@ -345,8 +394,9 @@ async function verifyDesigns(page, browser, shots) {
             if (shots && width === 390) await page.screenshot({ path: path.join(shots, id + '-phone.png') });
         }
         await page.setViewportSize({ width: 1320, height: 820 });
-        if (id === 'apioai-liquid-glass') await verifyLiquidGlass(page);
-        console.log('Verified LuCI theme selection, login and overview for', name);
+        if (id === 'apioai-liquid-glass') { await verifyPeriodDrag(page); await verifyLiquidGlass(page); }
+        console.log('Verified LuCI theme selection, login, wallpaper, transparency and overview for', name,
+            'desktop header', desktopHeaderHeight, 'px');
     }
     await page.goto(settings);
     for (const [id] of designs.slice(0, 3)) {
@@ -604,6 +654,7 @@ async function verifyEventLabels(page) {
         await menu.locator('a[href$="/admin/status/routesj"]').click();
         await headerTabs.getByRole('button', { name: 'IPv6 路由', exact: true }).click();
         await page.locator('[data-tab=ipv6routing][data-tab-active=true]').waitFor();
+        assert.equal(await headerTabs.locator('xpath=ancestor::header').locator('p').count(), 0);
         assert.ok(await headerTabs.evaluate(tabs => {
             const rail = tabs.getBoundingClientRect(), head = tabs.closest('header').getBoundingClientRect();
             const title = tabs.closest('header').querySelector('h1').getBoundingClientRect();
