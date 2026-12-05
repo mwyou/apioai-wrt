@@ -57,13 +57,15 @@ start_network_lab() {
     probe_ip=198.51.100.23
     # Only the disposable test image trusts this local GeoIP fixture.
     openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=OEC lab' \
-        -addext 'subjectAltName=DNS:api.ip.sb' -addext 'basicConstraints=critical,CA:TRUE' \
+        -addext 'subjectAltName=DNS:api.ip.sb,DNS:github.com' -addext 'basicConstraints=critical,CA:TRUE' \
         -keyout "$work/geoip.key" -out "$work/geoip.crt" >/dev/null 2>&1
     guest sh -c 'cat >> /etc/ssl/certs/ca-certificates.crt' < "$work/geoip.crt"
-    printf '%s api.ip.sb\n' "$probe_ip" | guest sh -c 'cat >> /etc/hosts'
+    printf '%s api.ip.sb github.com\n' "$probe_ip" | guest sh -c 'cat >> /etc/hosts'
     for ns in phone home; do
         ip -n "$ns" addr add "$probe_ip/32" dev lo
-        mkdir -p "$work/$ns"
+        local pack_dir="$work/$ns/mwyou/apioai-wrt-ui/releases/download/v$OEC_STYLE_VERSION"
+        mkdir -p "$pack_dir"
+        cp "$OEC_STYLE_PACKS/"*.tar "$pack_dir/"
         echo "$ns" > "$work/$ns/index.html"
         printf '{"isp":"Test %s ISP","asn":64512,"ip":"192.0.2.1"}\n' "$ns" > "$work/$ns/geoip"
         peer "$ns" python3 -m http.server 8000 --bind "$probe_ip" --directory "$work/$ns" >"$work/$ns-http.log" 2>&1 &
@@ -93,11 +95,9 @@ start_network_lab() {
         sh /etc/uci-defaults/90-apioai-wrt-ui
         sh /etc/uci-defaults/99-oec
         test "$(uci get luci.main.mediaurlbase)" = /luci-static/apioai-wrt-ui
-        test "$(uci show luci.themes | grep -c "^luci\.themes\.")" = 4
-        test "$(uci get luci.themes.Sweet_Dream)" = /luci-static/apioai-wrt-ui
-        test "$(uci get luci.themes.Liquid_Glass)" = /luci-static/apioai-liquid-glass
-        test "$(uci get luci.themes.Glassmorphism)" = /luci-static/apioai-glassmorphism
-        test "$(uci get luci.themes.Neumorphism)" = /luci-static/apioai-neumorphism
+        test "$(uci show luci.themes | grep -c "^luci\.themes\.")" = 1
+        test "$(uci get luci.themes.apioai_wrt_ui)" = /luci-static/apioai-wrt-ui
+        test ! -e /www/luci-static/apioai-wrt-ui/styles
         echo OECWRT > /proc/sys/kernel/hostname
         password=$(cat /proc/sys/kernel/random/uuid)
         umask 077

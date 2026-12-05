@@ -16,7 +16,7 @@ OECWRT 是 apioai-wrt 的网心云 OEC 适配，基于 ImmortalWrt 25.12.2 和 L
 
 打开 **状态总览 → 网络接口 → WAN** 可以查看出口运营商。OEC 经当前上联访问 IP.SB，切换 USB 共享或有线旁路后重新识别。如果查询经过代理或 VPN，会显示相应公网出口的归属。
 
-首次启动使用 **Liquid Glass**。在 **系统 → 主题设置 → 界面风格** 可以选择 **Glassmorphism** 或 **Neumorphism**，点击「保存并应用」。各套风格各自保存颜色与外观偏好。
+首次启动仅内置原版粉色的 **梦幻**。在 **系统 → 主题设置 → apioai-wrt-ui** 下载所需的 **Liquid Glass**、**Glassmorphism** 或 **Neumorphism**，然后点击「启用」。同一页可以切换、更新和卸载风格。
 
 主路由模式下，`wan6` 跟随 USB WAN 请求 IPv6 地址和前缀。针对仅通告一个公网 /64 的手机或随身 Wi-Fi，出厂配置用 odhcpd 在 USB WAN 和有线 LAN 之间中继 RA、DHCPv6 和 NDP。下游设备可自动获取公网 IPv6 地址。旁路模式使用 `oec_home` 接入主路由，由主路由负责通告。
 

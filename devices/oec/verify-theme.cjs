@@ -172,20 +172,25 @@ async function verifyDesigns(page, browser, shots) {
     const settings = base + 'admin/system/apioai';
     const designs = [
         ['apioai-liquid-glass', 'Liquid Glass'], ['apioai-glassmorphism', 'Glassmorphism'],
-        ['apioai-neumorphism', 'Neumorphism'], ['apioai-wrt-ui', '甜梦']
+        ['apioai-neumorphism', 'Neumorphism'], ['apioai-wrt-ui', '梦幻']
     ];
     for (const [id, name] of designs) {
         await page.goto(settings);
         await page.locator('#ag-look').waitFor();
-        await page.evaluate(id => {
-            const map = L.dom.findClassInstance(document.querySelector('#view .cbi-map'));
-            const option = map.lookupOption('mediaurlbase', 'main')[0];
-            option.getUIElement('main').setValue('/luci-static/' + id);
-        }, id);
-        await page.locator('.cbi-page-actions .cbi-button-apply').first().click();
-        // Wait for LuCI to confirm the UCI change and reload the current page.
-        await page.waitForFunction(id => document.documentElement.dataset.design === id, id, { timeout: 60000 });
-        await page.getByRole('heading', { name, exact: true }).waitFor();
+        const key = id === 'apioai-wrt-ui' ? 'dream' : id.slice(7);
+        const tile = page.locator('.ag-style-item[data-style="' + key + '"]');
+        if (key !== 'dream') {
+            if (key === 'liquid-glass') {
+                assert.equal(await page.getByRole('button', { name: '下载', exact: true }).count(), 3);
+                if (shots) await page.screenshot({path: path.join(shots, 'theme-manager.png')});
+            }
+            await tile.getByRole('button', { name: '下载', exact: true }).click();
+            await tile.getByText('已安装', {exact: true}).waitFor();
+        }
+        await tile.getByRole('button', { name: '启用', exact: true }).click();
+        await page.waitForFunction(id => document.documentElement.dataset.design === id, id);
+        await page.getByRole('heading', { name, exact: true, level: 2 }).waitFor();
+        assert.equal(await tile.getAttribute('aria-current'), 'true');
         const hasTexture = ['apioai-liquid-glass', 'apioai-glassmorphism'].includes(id);
         assert.equal(await page.locator('#ag-backdrop').count(), Number(hasTexture));
         if (hasTexture) {
@@ -219,7 +224,8 @@ async function verifyDesigns(page, browser, shots) {
         if (hasTexture) {
             await page.evaluate(async () => {
                 const img = new Image();
-                img.src = '/luci-static/apioai-wrt-ui/optical-glass.webp';
+                const css = document.querySelector('link[rel=stylesheet][href*="/styles/"]').href;
+                img.src = new URL('optical-glass.webp', css).href;
                 await img.decode();
             });
             assert.ok(await page.evaluate(() =>
@@ -240,6 +246,15 @@ async function verifyDesigns(page, browser, shots) {
         await page.setViewportSize({ width: 1320, height: 820 });
         console.log('Verified LuCI theme selection, login and overview for', name);
     }
+    await page.goto(settings);
+    for (const [id] of designs.slice(0, 3)) {
+        const tile = page.locator('.ag-style-item[data-style="' + id.slice(7) + '"]');
+        await tile.getByRole('button', { name: '卸载', exact: true }).click();
+        await tile.getByRole('button', { name: '下载', exact: true }).waitFor();
+    }
+    assert.equal(await page.locator('.ag-style-item[aria-current=true] h3').textContent(), '梦幻');
+    await page.goto(overview);
+
 }
 
 async function verifyLeaseActions(page, table) {
