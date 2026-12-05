@@ -366,11 +366,22 @@ async function verifyDesigns(page, browser, shots) {
                 await file.setInputFiles({name: 'wallpaper.png', mimeType: 'image/png', buffer: await page.locator('.ag-mark').first().screenshot()});
             }
             // Glassmorphism and Dream must find the very same image without uploading it again.
-            await tile.click();
-            await page.waitForFunction(() => document.documentElement.dataset.backdrop === 'custom');
             const id = await tile.getAttribute('data-wallpaper-id');
+            const [saved] = await Promise.all([
+                page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/apioai-wallpapers/change')),
+                tile.click()
+            ]);
+            assert.ok(saved.ok());
+            assert.equal((await saved.json()).selected[key], id);
             await page.reload();
-            await page.waitForFunction(id => getComputedStyle(document.body, '::before').backgroundImage.includes('apioai-wallpaper?id=' + id), id);
+            await page.waitForFunction(id => {
+                const src = getComputedStyle(document.body, '::before').backgroundImage.match(/url\("([^"]+)"\)/)?.[1];
+                if (!src || window.apioaiAppearance?.get().sharedChoice !== id) return false;
+                const file = new URL(src, location.href);
+                // The page shell loads the public image. The signed-in gallery can switch to its authenticated URL.
+                return file.origin === location.origin && file.searchParams.get('id') === id &&
+                    (file.pathname.endsWith('/apioai-wallpaper') || file.pathname.endsWith('/admin/apioai-wallpapers/image'));
+            }, id);
             assert.equal(await transparency.inputValue(), '100');
             const phone = await browser.newPage({viewport:{width:390,height:844}});
             try {
@@ -665,6 +676,7 @@ async function verifyEventLabels(page) {
         }), ['none', 'none', 'none']);
         assert.equal(await menu.locator('details, dialog').count(), 0);
         assert.equal(await menu.locator('[aria-current=page]').count(), 1);
+        assert.equal(await menu.locator('.ag-nav-index [aria-current=location]').getAttribute('href'), '#ag-group-admin-status');
         const gaps = await dashboard.evaluate(el => {
             const [hero, middle, details] = Array.from(el.children, e => e.getBoundingClientRect());
             return [middle.top - hero.bottom, details.top - middle.bottom];
@@ -685,6 +697,8 @@ async function verifyEventLabels(page) {
         assert.ok(await sidebar.evaluate(el => el.offsetHeight < innerHeight / 2));
         assert.ok(await menu.locator('.ag-nav-scroll').evaluate(el => el.scrollHeight > el.clientHeight));
         await menu.locator('.ag-nav-index a[href$="-services"]').click();
+        assert.equal(await menu.locator('.ag-nav-index [aria-current=location]').getAttribute('href'), '#ag-group-admin-services');
+        assert.ok((await menu.locator('.ag-nav-scroll [aria-current=page]').getAttribute('href')).endsWith('/admin/status/overview'));
         await dockerman.click();
         await page.locator('#ag-tabs a[href$="/admin/services/dockerman/compose"]').click();
         await page.getByRole('textbox', { name: 'Compose YAML' }).waitFor();
