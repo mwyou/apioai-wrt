@@ -231,11 +231,20 @@ async function verifyPanelHeader(page) {
         content.scrollTop = original;
         const fade = getComputedStyle(el, '::before');
         const gutter = getComputedStyle(content);
+        const windowRim = el.parentElement.querySelector('.ag-window-rim');
+        const gap = content.getBoundingClientRect().top - after.bottom;
+        if (windowRim) {
+            const base = el.parentElement.querySelector('.ag-frame-glass').getBoundingClientRect();
+            const opening = content.getBoundingClientRect();
+            if (getComputedStyle(el).backdropFilter !== 'none' || !getComputedStyle(windowRim).maskImage.includes('radial-gradient') ||
+                parseFloat(gutter.borderTopLeftRadius) < 10 || Math.abs(base.top - opening.top) > 1 ||
+                Math.abs(base.right - opening.right) > 1 || Math.abs(base.bottom - opening.bottom) > 1) return false;
+        }
         return moved && after.top === before.top && fade.content === 'none' && fade.maskImage === 'none' &&
             after.bottom <= content.getBoundingClientRect().top && after.height >= 50 && after.height <= 70 &&
             parseFloat(getComputedStyle(el).paddingBlockStart) >= 9 &&
             getComputedStyle(el.parentElement).overflow === (document.querySelector('.ag-frame-glass') ? 'clip' : 'visible') &&
-            parseFloat(gutter.paddingInlineStart) >= 6 && content.getBoundingClientRect().top - after.bottom >= 9;
+            parseFloat(gutter.paddingInlineStart) >= 6 && gap >= (windowRim ? 3 : 9);
     }), 'Overview has a compact header above the independent scrolling region');
 }
 

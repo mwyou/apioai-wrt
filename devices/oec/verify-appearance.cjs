@@ -349,7 +349,7 @@ async function verifyGlassLayers(page) {
     await chain.scrollIntoViewIfNeeded();
     await page.waitForFunction(() => document.querySelector('.nft-chain')?.style.getPropertyValue('--liquid-filter'));
     assert.deepEqual(await chain.evaluate(el => {
-        const s = getComputedStyle(el), h = document.querySelector('.ag-heading');
+        const s = getComputedStyle(el), h = document.querySelector('.ag-window-rim');
         return [el.dataset.waterLayer, s.backdropFilter.includes('blur(17px)'), el.style.getPropertyValue('--layer-fill'),
             h.dataset.waterLayer, getComputedStyle(h).backdropFilter.includes('blur(17px)'), el.querySelectorAll('[data-water-native]').length];
     }), ['cards', true, '1%', 'navigation', false, 0]);
