@@ -223,10 +223,15 @@ async function verifyDesigns(page, browser, shots) {
             assert.equal(await sidebar.evaluate(el => getComputedStyle(el).backdropFilter), 'none');
         if (hasTexture) {
             await page.evaluate(async () => {
-                const img = new Image();
                 const css = document.querySelector('link[rel=stylesheet][href*="/styles/"]').href;
-                img.src = new URL('optical-glass.webp', css).href;
-                await img.decode();
+                const expected = new URL('optical-glass.webp', css).href;
+                for (const surface of [document.body, document.querySelector('.ag-heading')]) {
+                    const actual = getComputedStyle(surface, '::before').backgroundImage.match(/url\("(.*?)"\)/)?.[1];
+                    if (actual !== expected) throw new Error('Background texture resolves outside the installed pack: ' + actual);
+                    const img = new Image();
+                    img.src = actual;
+                    await img.decode();
+                }
             });
             assert.ok(await page.evaluate(() =>
                 getComputedStyle(document.body, '::before').backgroundImage.includes('optical-glass.webp')));
