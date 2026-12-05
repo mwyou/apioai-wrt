@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const execFile = require('node:util').promisify(require('node:child_process').execFile);
 const { chromium } = require('playwright-core');
-const { verifyPeriodDrag, verifyFont, verifyBaseColors } = require('./verify-appearance.cjs');
+const { verifyPeriodDrag, verifyFont, verifyBaseColors, verifyReadingContrast, verifyTextSettings, verifyRefractionWidth } = require('./verify-appearance.cjs');
 const base = 'http://127.0.0.1:8081/cgi-bin/luci/';
 
 async function verifyInterfaceColumns(dashboard, dhcpEnabled, stacked = false) {
@@ -319,9 +319,11 @@ async function verifyDesigns(page, browser, shots) {
             assert.equal(await page.locator('#ag-backdrop').inputValue(), 'alpine');
             await page.waitForFunction(() => document.querySelector('.ag-drop-stage')?.dropSurface?.image?.naturalWidth > 1200);
             await verifyWaterSettings(page);
+            await verifyRefractionWidth(page, overview);
         }
         const hasTexture = ['apioai-liquid-glass', 'apioai-glassmorphism'].includes(id);
         await verifyFont(page);
+        await verifyTextSettings(page);
         if (key === 'neumorphism') await verifyBaseColors(page);
         assert.equal(await page.locator('#ag-backdrop option[value=optical]').count(), Number(hasTexture));
         const transparency = page.getByRole('slider', { name: '面板透明度' });
@@ -394,7 +396,11 @@ async function verifyDesigns(page, browser, shots) {
             if (shots && width === 390) await page.screenshot({ path: path.join(shots, id + '-phone.png') });
         }
         await page.setViewportSize({ width: 1320, height: 820 });
-        if (id === 'apioai-liquid-glass') { await verifyPeriodDrag(page); await verifyLiquidGlass(page); }
+        if (id === 'apioai-liquid-glass') {
+            await verifyPeriodDrag(page);
+            await verifyReadingContrast(page);
+            await verifyLiquidGlass(page);
+        }
         console.log('Verified LuCI theme selection, login, wallpaper, transparency and overview for', name,
             'desktop header', desktopHeaderHeight, 'px');
     }

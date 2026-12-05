@@ -43,6 +43,10 @@ async function verifyPeriodDrag(page) {
 
 async function verifyFont(page) {
     const select = page.getByLabel('界面字体');
+    await select.selectOption('pingfang');
+    await page.reload();
+    assert.equal(await select.inputValue(), 'pingfang');
+    assert.match(await page.locator('body').evaluate(el => getComputedStyle(el).fontFamily), /^"PingFang SC"/);
     await select.selectOption('serif');
     await page.reload();
     assert.equal(await select.inputValue(), 'serif');
@@ -92,4 +96,141 @@ async function verifyBaseColors(page) {
     assert.equal(await accent.inputValue(), originalAccent);
 }
 
-module.exports = { verifyPeriodDrag, verifyFont, verifyBaseColors };
+async function verifyTextSettings(page) {
+    const mode = page.getByLabel('外观模式'), previousMode = await mode.inputValue();
+    const color = page.getByRole('textbox', {name: '十六进制字体颜色'}), weight = page.getByLabel('字体粗细');
+    const reset = color.locator('..').getByRole('button', {name: '恢复默认'});
+    const samples = ['body', '.ag-nav-group li a:not([aria-current])', '.ag-manager .ag-card-head h2',
+        'label[for=ag-font-color]', '#ag-font', '.ag-manager .ag-note'];
+    const actual = () => page.evaluate(selectors => selectors.map(s => {
+        const css = getComputedStyle(document.querySelector(s));
+        return [css.color, css.fontWeight];
+    }), samples);
+    await mode.selectOption('light');
+    const original = await actual(), light = await color.inputValue();
+    await color.fill('91284d');
+    await weight.selectOption('bold');
+    assert.ok((await actual()).every(([c, w]) => c === 'rgb(145, 40, 77)' && w === '700'));
+    const icon = await page.locator('.ag-icon').first().evaluate(el => [getComputedStyle(el).fontFamily, getComputedStyle(el).fontWeight]);
+    assert.match(icon[0], /OECIcons/);
+    assert.equal(icon[1], '400');
+    await mode.selectOption('dark');
+    const dark = await color.inputValue();
+    await page.locator('#ag-font-color').fill('#bdeff4');
+    await weight.selectOption('normal');
+    await page.reload();
+    assert.equal(await color.inputValue(), '#BDEFF4');
+    assert.ok((await actual()).every(([c, w]) => c === 'rgb(189, 239, 244)' && w === '400'));
+    await reset.click();
+    assert.equal(await color.inputValue(), dark);
+    await mode.selectOption('light');
+    assert.equal(await color.inputValue(), '#91284D');
+    await color.fill('oops');
+    assert.equal(await color.getAttribute('aria-invalid'), 'true');
+    await reset.click();
+    await weight.selectOption('theme');
+    assert.equal(await color.inputValue(), light);
+    assert.deepEqual(await actual(), original);
+    await mode.selectOption(previousMode);
+}
+
+async function verifyRefractionWidth(page, overview) {
+    const settings = page.url();
+    const width = page.getByRole('slider', {name: '折射宽度'});
+    const strength = page.getByRole('slider', {name: '折射强度'});
+    const panel = page.locator('.ag-material-panel');
+    const set = (control, value) => control.evaluate((el, n) => {
+        el.value = n;
+        el.dispatchEvent(new Event('input', {bubbles:true}));
+    }, value);
+    const frames = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const pattern = await page.evaluate(() => {
+        const c = document.createElement('canvas'); c.width = 640; c.height = 320;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#302846'; ctx.fillRect(0, 0, c.width, c.height);
+        for (let x = 0; x < c.width; x += 13) { ctx.fillStyle = '#fef8ea'; ctx.fillRect(x, 0, 5, c.height); }
+        for (let y = 0; y < c.height; y += 19) { ctx.fillStyle = '#7db5b8'; ctx.fillRect(0, y, c.width, 3); }
+        return c.toDataURL();
+    });
+    async function sample(el) {
+        await el.scrollIntoViewIfNeeded();
+        await frames();
+        const b = await el.boundingBox();
+        const y = Math.round(b.y + b.height / 2) - 3;
+        const clips = [Math.round(b.x + 3), Math.round(b.x + b.width / 2) - 5].map(x => ({x, y, width: 10, height: 6}));
+        const images = await Promise.all(clips.map(clip => page.screenshot({clip})));
+        return page.evaluate(async data => {
+            const ctx = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
+            return Promise.all(data.map(async encoded => {
+                const img = new Image(); img.src = 'data:image/png;base64,' + encoded;
+                await img.decode(); ctx.drawImage(img, 0, 0);
+                return [...ctx.getImageData(0, 0, img.width, img.height).data];
+            }));
+        }, images.map(img => img.toString('base64')));
+    }
+    const drops = [], cards = [];
+    for (const [w, s] of [[20, 0], [20, 100], [100, 100]]) {
+        await set(width, w); await set(strength, s);
+        await page.addStyleTag({content: '.ag-drop-stage::before {background-image:url("' + pattern + '")!important}.ag-drop-label{visibility:hidden}'});
+        await set(width, w);
+        await page.waitForFunction(url => document.querySelector('.ag-drop-stage')?.dropSurface?.image?.src === url, pattern);
+        drops.push(await sample(panel.locator('.ag-drop-demo')));
+        await page.goto(overview);
+        const card = page.locator('.ag-traffic');
+        await card.locator('.ag-note').waitFor();
+        await page.addStyleTag({content: 'body.ag-native::before {background:url("' + pattern + '") repeat !important}.ag-traffic>*{visibility:hidden!important}'});
+        if (s) await page.waitForFunction(() => document.querySelector('.ag-traffic')?.style.getPropertyValue('--liquid-filter'));
+        cards.push(await sample(card));
+        await page.goto(settings);
+        assert.equal(await width.inputValue(), String(w));
+    }
+    for (const [name, [flat, narrow, full]] of [['preview', drops], ['card', cards]]) {
+        const delta = (a, b) => a.reduce((sum, c, i) => sum + Math.abs(c - b[i]), 0) / a.length;
+        const edge = delta(flat[0], narrow[0]), centerNarrow = delta(flat[1], narrow[1]), centerFull = delta(flat[1], full[1]);
+        console.log('Refraction pixel differences', name, {edge, centerNarrow, centerFull});
+        assert.ok(edge > 2 && centerNarrow < 6 && centerFull > centerNarrow + 7, name + ' bends across its centre only at full width');
+    }
+    await panel.getByRole('button', {name: '恢复默认'}).click();
+    assert.equal(await width.inputValue(), '20');
+}
+
+async function verifyReadingContrast(page) {
+    const card = page.locator('.ag-traffic');
+    await card.scrollIntoViewIfNeeded();
+    const mask = await page.addStyleTag({content: 'body.ag-native::before { background: var(--probe-bg) !important } .ag-traffic > * { visibility:hidden !important }'});
+    const box = await card.boundingBox();
+    const clip = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2), width: 2, height: 2 };
+    const prefs = await page.evaluate(() => apioaiAppearance.get());
+    try {
+        for (const [theme, background] of [['light', '#000'], ['dark', '#fff']]) {
+            await page.evaluate(([theme, background]) => {
+                apioaiAppearance.set(theme, false);
+                document.body.style.setProperty('--probe-bg', background);
+            }, [theme, background]);
+            const screenshot = (await page.screenshot({clip})).toString('base64');
+            const ratio = await card.evaluate(async (el, data) => {
+                const image = new Image();
+                image.src = 'data:image/png;base64,' + data;
+                await image.decode();
+                const ctx = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
+                function luminance() {
+                    const [r,g,b] = [...ctx.getImageData(0, 0, 1, 1).data].map(v =>
+                        v <= 10 ? v / 3294.6 : ((v / 255 + .055) / 1.055) ** 2.4);
+                    return .2126 * r + .7152 * g + .0722 * b;
+                }
+                ctx.drawImage(image, 0, 0);
+                const back = luminance();
+                ctx.fillStyle = getComputedStyle(el.querySelector('.ag-note')).color;
+                ctx.fillRect(0, 0, 1, 1);
+                const ink = luminance();
+                return (Math.max(ink, back) + .05) / (Math.min(ink, back) + .05);
+            }, screenshot);
+            assert.ok(ratio >= 4.5, theme + ' glass over ' + background + ': ' + ratio);
+        }
+    } finally {
+        await mask.evaluate(el => el.remove());
+        await page.evaluate(s => { document.body.style.removeProperty('--probe-bg'); apioaiAppearance.set(s.mode, s.solid); }, prefs);
+    }
+}
+
+module.exports = { verifyPeriodDrag, verifyFont, verifyBaseColors, verifyReadingContrast, verifyTextSettings, verifyRefractionWidth };
