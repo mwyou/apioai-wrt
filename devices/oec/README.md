@@ -14,6 +14,8 @@ OECWRT 是 apioai-wrt 的网心云 OEC 适配，基于 ImmortalWrt 25.12.2 和 L
 
 点击 **保存并应用** 后有 8 秒换线。旁路模式关闭 OEC 的下游 DHCP 和 IPv6 路由通告。需要经 OEC 转发的设备可以单独将 IPv4 网关设为 OEC 的管理地址。
 
+打开 **状态总览 → 网络接口 → WAN** 可以查看出口运营商。OEC 经当前上联访问 IP.SB，切换 USB 共享或有线旁路后重新识别。如果查询经过代理或 VPN，会显示相应公网出口的归属。
+
 主路由模式下，`wan6` 跟随 USB WAN 请求 IPv6 地址和前缀。针对仅通告一个公网 /64 的手机或随身 Wi-Fi，出厂配置用 odhcpd 在 USB WAN 和有线 LAN 之间中继 RA、DHCPv6 和 NDP。下游设备可自动获取公网 IPv6 地址。旁路模式使用 `oec_home` 接入主路由，由主路由负责通告。
 
 - 系统名称和默认主机名为 `OECWRT`，硬件型号为 `OEC`。固件只预装 `apioai-wrt-ui`，使用独立主题仓库发布并校验过的 APK。淡粉色主题的登录壁纸随固件保存在 `/www/luci-static/apioai-wrt-ui/login-background.png`。电脑侧栏和手机顶部导航列出所有授权分组和二级入口。插件子页在右侧页签中切换，页标题固定，正文独立滚动。「主题设置」可切换深浅色或降低透明度，偏好保存在当前浏览器。[独立主题与安装包](https://github.com/mwyou/apioai-wrt-ui/releases)

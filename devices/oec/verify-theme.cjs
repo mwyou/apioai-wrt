@@ -9,6 +9,8 @@ const base = 'http://127.0.0.1:8081/cgi-bin/luci/';
 
 async function verifyInterfaceColumns(dashboard, dhcpEnabled, stacked = false) {
     const card = dashboard.locator('.ag-ports');
+    const wan = card.getByRole('region', { name: 'WAN', exact: true });
+    await wan.locator('.ag-carrier').filter({ hasText: dhcpEnabled ? /^Test phone ISP$/ : /^Test home ISP$/ }).waitFor();
     const lan = card.getByRole('region', { name: 'LAN', exact: true });
     await lan.locator('.ag-interface-facts').getByText(dhcpEnabled ? '已启用' : '已关闭', { exact: true }).waitFor();
     const columns = await card.locator('.ag-interface-group').evaluateAll(groups => groups.map(group => {
@@ -52,7 +54,8 @@ async function verifyBypassOverview(dashboard, mode, address, shots) {
     const card = await verifyInterfaceColumns(dashboard, false);
     const wan = card.getByRole('region', { name: 'WAN', exact: true });
     const dns = mode === 'dhcp' ? '10.46.0.1' : '10.46.0.1 · 10.46.0.53';
-    assert.deepEqual(await wan.locator('.ag-interface-facts dd').allTextContents(), ['10.46.0.1', dns]);
+    assert.deepEqual(await wan.locator('.ag-interface-facts dt').allTextContents(), ['出口运营商', '上游网关', 'DNS']);
+    assert.deepEqual(await wan.locator('.ag-interface-facts dd').allTextContents(), ['Test home ISP', '10.46.0.1', dns]);
     const link = wan.getByRole('button').first();
     await link.getByText('有线旁路上联', { exact: true }).waitFor();
     assert.equal(await link.locator('.ag-state').textContent(), '在线');
@@ -375,8 +378,15 @@ async function verifyEventLabels(page) {
         });
         assert.ok(gaps.every(px => px >= 12), 'Dashboard card rows must stay separated');
         if (shots) await page.screenshot({ path: path.join(shots, 'desktop.png') });
+        await page.emulateMedia({ colorScheme: 'dark' });
+        const glass = dashboard.locator('.ag-ports');
+        await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+        assert.ok(await glass.evaluate(el => getComputedStyle(el).backdropFilter.includes('blur(40px)')));
+        if (shots) await page.screenshot({ path: path.join(shots, 'overview-dark.png'), animations: 'disabled' });
         await page.setViewportSize({ width: 390, height: 844 });
         await verifyInterfaceColumns(dashboard, true, true);
+        if (shots) await glass.screenshot({ path: path.join(shots, 'carrier-mobile-dark.png'), animations: 'disabled' });
+        await page.emulateMedia({ colorScheme: 'light' });
         assert.deepEqual(await summary.evaluate(summaryBorders), [['0px', '1px'], ['0px', '1px']]);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         assert.ok(await sidebar.evaluate(el => el.offsetHeight < innerHeight / 2));

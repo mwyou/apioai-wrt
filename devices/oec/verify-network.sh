@@ -55,11 +55,20 @@ start_network_lab() {
     # The phone and the house can independently reach the same test address.
     # Their HTTP responses identify which gateway actually carried a request.
     probe_ip=198.51.100.23
+    # Only the disposable test image trusts this local GeoIP fixture.
+    openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=OEC lab' \
+        -addext 'subjectAltName=DNS:api.ip.sb' -addext 'basicConstraints=critical,CA:TRUE' \
+        -keyout "$work/geoip.key" -out "$work/geoip.crt" >/dev/null 2>&1
+    guest sh -c 'cat >> /etc/ssl/certs/ca-certificates.crt' < "$work/geoip.crt"
+    printf '%s api.ip.sb\n' "$probe_ip" | guest sh -c 'cat >> /etc/hosts'
     for ns in phone home; do
         ip -n "$ns" addr add "$probe_ip/32" dev lo
         mkdir -p "$work/$ns"
         echo "$ns" > "$work/$ns/index.html"
+        printf '{"isp":"Test %s ISP","asn":64512,"ip":"192.0.2.1"}\n' "$ns" > "$work/$ns/geoip"
         peer "$ns" python3 -m http.server 8000 --bind "$probe_ip" --directory "$work/$ns" >"$work/$ns-http.log" 2>&1 &
+        (cd "$work/$ns" && exec ip netns exec "$ns" openssl s_server -quiet -WWW -accept "$probe_ip:443" \
+            -cert "$work/geoip.crt" -key "$work/geoip.key") >"$work/$ns-geoip.log" 2>&1 &
     done
     ip -n phone addr add 172.26.0.1/24 dev tether
     ip -n phone -6 addr add 2001:db8:ffff::23/128 dev lo nodad
@@ -215,12 +224,14 @@ exercise_wired_roles() {
     [[ $addr == 192.168.1.* && $gateway == 192.168.1.1 && $dns == 192.168.1.1 ]]
     (( ${addr##*.} >= 100 && ${addr##*.} <= 249 ))
     check_ipv6_leases 'router without USB'
+    guest ubus -t 8 call apioai.network carrier | jq -e '. == {}'
     connect_phone
     await_check 'IPv6 on the USB WAN' guest sh -c 'ubus call network.interface.wan6 status | jsonfilter -e "@[\"ipv6-address\"][0].address" | grep -q "^2001:db8:46:1:"'
     await_check 'LAN relay advertisement' peer client rdisc6 -1 -r 1 -w 1000 client0
     await_check 'downstream IPv6 through the USB uplink' peer client ping -6 -c 1 -W 1 2001:db8:ffff::23
     await_check 'USB forwarding' peer_fetch client "http://$probe_ip:8000/"
     [[ $(peer_fetch client "http://$probe_ip:8000/") == phone ]]
+    guest ubus -t 8 call apioai.network carrier | jq -e '. == {"organization":"Test phone ISP","asn":64512}'
     check_ipv6_leases 'router with USB IPv6 relay'
     echo 'First boot is a DHCP-serving router with or without a phone'
 
