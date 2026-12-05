@@ -236,7 +236,7 @@ async function verifyPanelHeader(page) {
         if (windowRim) {
             const base = el.parentElement.querySelector('.ag-frame-glass').getBoundingClientRect();
             const opening = content.getBoundingClientRect();
-            if (getComputedStyle(el).backdropFilter !== 'none' || !getComputedStyle(windowRim).maskImage.includes('radial-gradient') ||
+            if (getComputedStyle(el).backdropFilter !== 'none' || !getComputedStyle(windowRim).maskImage.includes('image/svg+xml') ||
                 parseFloat(gutter.borderTopLeftRadius) < 10 || Math.abs(base.top - opening.top) > 1 ||
                 Math.abs(base.right - opening.right) > 1 || Math.abs(base.bottom - opening.bottom) > 1) return false;
         }
@@ -244,7 +244,7 @@ async function verifyPanelHeader(page) {
             after.bottom <= content.getBoundingClientRect().top && after.height >= 50 && after.height <= 70 &&
             parseFloat(getComputedStyle(el).paddingBlockStart) >= 9 &&
             getComputedStyle(el.parentElement).overflow === (document.querySelector('.ag-frame-glass') ? 'clip' : 'visible') &&
-            parseFloat(gutter.paddingInlineStart) >= 6 && gap >= (windowRim ? 3 : 9);
+            parseFloat(gutter.paddingInlineStart) >= 6 && gap >= (windowRim ? 8 : 9);
     }), 'Overview has a compact header above the independent scrolling region');
 }
 
@@ -399,7 +399,7 @@ async function verifyDesigns(page, browser, shots) {
         const desktopHeaderHeight = (await page.locator('.ag-heading').boundingBox()).height;
         const sidebar = page.locator('.ag-sidebar');
         if (id === 'apioai-liquid-glass')
-            await page.waitForFunction(() => getComputedStyle(document.querySelector('.ag-sidebar')).backdropFilter.includes('url('));
+            await page.waitForFunction(() => getComputedStyle(document.querySelector('.ag-sidebar'), '::before').backdropFilter.includes('url('));
         if (id === 'apioai-glassmorphism')
             assert.match(await sidebar.evaluate(el => getComputedStyle(el).backdropFilter), /blur/);
         if (id === 'apioai-neumorphism')

@@ -287,33 +287,43 @@ async function verifyScrolledGlass(page) {
         const rect = el.getBoundingClientRect();
         if (rect.top >= top || rect.bottom <= top + 80) throw Error('Expected a partially clipped settings card');
         const x = Math.round(rect.left + rect.width * .46);
-        return {x, y: Math.ceil(top + 50), clip: {x: x - 60, y: 0, width: 120, height: Math.floor(top)}};
+        const y = Math.ceil(top + 50);
+        return {x, y, header: {x: x - 60, y: 0, width: 120, height: Math.floor(top)},
+            edge: {x: Math.floor(rect.left) - 2, y: y - 8, width: 8, height: 16}};
     });
-    const shot = () => page.screenshot({clip:geometry.clip});
-    const before = await shot();
-    async function unchanged() {
-        const after = await shot();
+    const shot = clip => page.screenshot({clip});
+    async function unchanged(before, clip, tolerance = 2) {
+        const after = await shot(clip);
         if (before.equals(after)) return true;
-        return page.evaluate(async shots => {
+        return page.evaluate(async ({shots,tolerance}) => {
             const pixels = await Promise.all(shots.map(async data => {
                 const image = new Image(); image.src = 'data:image/png;base64,' + data; await image.decode();
                 const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
                 const ctx = canvas.getContext('2d'); ctx.drawImage(image, 0, 0);
                 return ctx.getImageData(0, 0, image.width, image.height).data;
             }));
-            // A promoted backdrop can round an 8-bit channel differently on a fractional mobile layout.
-            return pixels[0].every((channel, i) => Math.abs(channel - pixels[1][i]) <= 2);
-        }, [before,after].map(img => img.toString('base64')));
+            // Compositing on a fractional device pixel can round a channel on the unchanged edge.
+            return pixels[0].every((channel, i) => Math.abs(channel - pixels[1][i]) <= tolerance);
+        }, {shots: [before,after].map(img => img.toString('base64')), tolerance});
     }
     await page.mouse.move(geometry.x, geometry.y);
+    const header = await shot(geometry.header), edge = await shot(geometry.edge);
     await page.mouse.down();
     try {
-        await page.waitForFunction(() => document.querySelector('.ag-manager .ag-panel:has(#ag-look)[data-water-contact]'));
-        assert.ok(await unchanged(), 'A partially scrolled glass card must stay below the header on press');
-        await page.mouse.move(geometry.x + 18, geometry.y - 12, {steps:4});
-        assert.ok(await unchanged(), 'Dragging the glass must respect the scrollport clip');
+        assert.equal(await card.getAttribute('data-water-contact'), null, 'Pressing a card keeps its original material');
+        assert.ok(await unchanged(edge, geometry.edge), 'The far edge stays unchanged during a click');
+        assert.ok(await unchanged(header, geometry.header), 'A clipped card stays below the header on press');
     } finally { await page.mouse.up(); }
-    assert.ok(await unchanged(), 'The glass recoil must stay inside its scrollport');
+    assert.ok(await unchanged(edge, geometry.edge), 'Releasing a click leaves the edge intact');
+
+    await page.mouse.down();
+    try {
+        await page.mouse.move(geometry.x + 18, geometry.y - 12, {steps:4});
+        await page.waitForFunction(() => document.querySelector('.ag-manager .ag-panel:has(#ag-look)[data-water-contact]'));
+        assert.ok(await unchanged(header, geometry.header), 'Dragging the glass must respect the scrollport clip');
+        assert.ok(await unchanged(edge, geometry.edge, 4), 'A local drag preserves the far edge of the card');
+    } finally { await page.mouse.up(); }
+    assert.ok(await unchanged(header, geometry.header), 'The glass recoil must stay inside its scrollport');
     await page.waitForFunction(() => !document.querySelector('[data-water-contact]'));
 }
 
@@ -324,6 +334,19 @@ async function verifyGlassLayers(page) {
     }, value);
     const panel = page.locator('.ag-material-panel');
     const strengths = [['frame',35], ['navigation',75], ['navButtons',110], ['controls',130], ['dialogs',180], ['cards',165]];
+    const blur = page.getByRole('slider', {name:'磨砂半径'});
+    await edit.selectOption('navigation');
+    await panel.getByRole('button', {name:'磨砂',exact:true}).click();
+    await slider('磨砂半径', 12);
+    await edit.selectOption('frame');
+    assert.equal(await blur.inputValue(), '6', 'The base inherits half the surrounding frost');
+    await slider('磨砂半径', 3);
+    await edit.selectOption('navigation');
+    await slider('磨砂半径', 8);
+    await edit.selectOption('frame');
+    assert.equal(await blur.inputValue(), '3', 'An explicit base finish can be tuned independently');
+    await panel.getByRole('button', {name:'恢复本层默认'}).click();
+    assert.equal(await blur.inputValue(), '4', 'Reset restores the inherited radius');
     for (const [layer, strength] of strengths) {
         await edit.selectOption(layer);
         await slider('折射强度', strength);
@@ -359,6 +382,8 @@ async function verifyGlassLayers(page) {
         assert.equal(await page.getByRole('slider', {name:'折射强度'}).inputValue(), String(strength));
         await panel.getByRole('button', {name:'恢复本层默认'}).click();
         assert.equal(await page.getByRole('slider', {name:'折射强度'}).inputValue(), layer === 'frame' ? '0' : '85');
+        if (layer === 'navButtons')
+            assert.equal(await page.getByRole('slider', {name:'磨砂半径'}).inputValue(), '12');
     }
     await edit.selectOption('all');
 }
