@@ -176,6 +176,18 @@ async function verifyTraffic(page) {
 }
 
 async function verifyLiquidGlass(page) {
+    const main = page.locator('#maincontent');
+    for (const factor of [1.25, 1.5]) {
+        await main.evaluate((el, zoom) => el.style.zoom = zoom, factor);
+        try {
+            assert.ok(await main.evaluate(async el => {
+                await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+                const base = el.querySelector('.ag-frame-glass').getBoundingClientRect();
+                const opening = el.querySelector('.ag-content-scroll').getBoundingClientRect();
+                return ['left','top','right','bottom'].every(side => Math.abs(base[side] - opening[side]) < .5);
+            }), 'The base and the rounded opening coincide at ' + factor + '× zoom');
+        } finally { await main.evaluate(el => el.style.removeProperty('zoom')); }
+    }
     const selectors = ['.ag-hero', '.ag-traffic', '.ag-ports'];
     const points = await page.evaluate(selectors => selectors.map(selector => {
         const b = document.querySelector(selector).getBoundingClientRect();
