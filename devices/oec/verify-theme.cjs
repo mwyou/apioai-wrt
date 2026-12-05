@@ -10,7 +10,9 @@ const base = 'http://127.0.0.1:8081/cgi-bin/luci/';
 async function verifyInterfaceColumns(dashboard, dhcpEnabled, stacked = false) {
     const card = dashboard.locator('.ag-ports');
     const wan = card.getByRole('region', { name: 'WAN', exact: true });
-    await wan.locator('.ag-carrier').filter({ hasText: dhcpEnabled ? /^Test phone ISP$/ : /^Test home ISP$/ }).waitFor();
+    const carrier = wan.locator('.ag-carrier').filter({ hasText: dhcpEnabled ? /^中国移动$/ : /^Test home ISP$/ });
+    await carrier.waitFor();
+    assert.equal(await carrier.getAttribute('data-carrier'), dhcpEnabled ? 'mobile' : 'other');
     const lan = card.getByRole('region', { name: 'LAN', exact: true });
     await lan.locator('.ag-interface-facts').getByText(dhcpEnabled ? '已启用' : '已关闭', { exact: true }).waitFor();
     const columns = await card.locator('.ag-interface-group').evaluateAll(groups => groups.map(group => {
@@ -150,7 +152,10 @@ async function verifyTraffic(page) {
         await page.setViewportSize({ width, height: original.height });
         assert.ok(await card.evaluate(el => {
             const box = el.getBoundingClientRect(), controls = [...el.querySelectorAll('select, .ag-periods button')];
-            return controls.length === 5 && controls.every(b => {
+            const plot = el.querySelector('canvas').getBoundingClientRect();
+            const note = el.querySelector('.ag-note').getBoundingClientRect();
+            const fits = innerWidth > 720 ? plot.height >= 128 : plot.height >= 128 && plot.height <= 195;
+            return fits && box.bottom - note.bottom <= 30 && controls.length === 5 && controls.every(b => {
                 const r = b.getBoundingClientRect();
                 return r.width > 0 && r.left >= box.left && r.right <= box.right + 1;
             });
@@ -165,6 +170,66 @@ async function verifyTraffic(page) {
     }
     await live.click();
     await card.getByText('当前上传', { exact: true }).waitFor();
+}
+
+async function verifyLiquidGlass(page) {
+    const selectors = ['.ag-hero', '.ag-traffic', '.ag-ports'];
+    const points = await page.evaluate(selectors => selectors.map(selector => {
+        const b = document.querySelector(selector).getBoundingClientRect();
+        return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2), width: 4, height: 4 };
+    }), selectors);
+    const mask = await page.addStyleTag({ content:
+        'body.ag-native::before{background:var(--test-bg)!important}.ag-hero>*,.ag-overview-grid>.ag-panel>*{visibility:hidden!important}' });
+    async function samples(color) {
+        await page.evaluate(color => document.body.style.setProperty('--test-bg', color), color);
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        return Promise.all(points.map(clip => page.screenshot({ clip })));
+    }
+    try {
+        for (const solid of [false, true]) {
+            await page.evaluate(s => apioaiAppearance.set('light', s), solid);
+            const a = await samples('#849aac'), b = await samples('#d7e4c8');
+            assert.deepEqual(a.map((sample, i) => sample.equals(b[i])), Array(3).fill(solid));
+        }
+    } finally {
+        await mask.evaluate(el => el.remove());
+        await page.evaluate(() => { document.body.style.removeProperty('--test-bg'); apioaiAppearance.set('auto', false); });
+    }
+    for (const route of ['system/startup', 'services/dockerman/overview']) {
+        await page.goto(base + 'admin/' + route);
+        const tabs = page.locator('#ag-tabs');
+        await tabs.locator(':is(a, button):visible').first().waitFor();
+        for (const width of [1320, 320]) {
+            await page.setViewportSize({ width, height: 820 });
+            assert.ok(await tabs.evaluate(el => {
+                const rail = el.getBoundingClientRect();
+                return el.scrollHeight <= el.clientHeight + 1 && [...el.children].filter(b => b.offsetWidth).every(b => {
+                    const label = document.createRange();
+                    label.selectNodeContents(b);
+                    const text = label.getBoundingClientRect();
+                    return text.top >= rail.top && text.bottom <= rail.bottom &&
+                        Math.abs((text.top + text.bottom - rail.top - rail.bottom) / 2) < 3;
+                });
+            }));
+        }
+    }
+    await page.setViewportSize({ width: 1320, height: 820 });
+}
+
+async function verifyPanelHeader(page) {
+    const panel = page.locator('.ag-main > .ag-heading');
+    assert.ok(await panel.evaluate(el => {
+        const content = el.nextElementSibling;
+        if (content?.id !== 'ag-page-content') return false;
+        const before = el.getBoundingClientRect(), original = content.scrollTop;
+        content.scrollTop = original === 0 ? 100 : 0;
+        const moved = content.scrollTop !== original;
+        const after = el.getBoundingClientRect();
+        content.scrollTop = original;
+        const fade = getComputedStyle(el, '::before');
+        return moved && after.top === before.top && fade.content === 'none' && fade.maskImage === 'none' &&
+            after.bottom <= content.getBoundingClientRect().top && after.height <= 58;
+    }), 'Overview has a compact header above the independent scrolling region');
 }
 
 async function verifyDesigns(page, browser, shots) {
@@ -214,6 +279,7 @@ async function verifyDesigns(page, browser, shots) {
         await page.locator('.ag-nav-group a').first().waitFor();
         await dashboard.locator('[data-module="10_system"] .table').waitFor();
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        if (key !== 'dream') await verifyPanelHeader(page);
         const sidebar = page.locator('.ag-sidebar');
         if (id === 'apioai-liquid-glass')
             await page.waitForFunction(() => getComputedStyle(document.querySelector('.ag-sidebar')).backdropFilter.includes('url('));
@@ -225,16 +291,12 @@ async function verifyDesigns(page, browser, shots) {
             await page.evaluate(async () => {
                 const css = document.querySelector('link[rel=stylesheet][href*="/styles/"]').href;
                 const expected = new URL('optical-glass.webp', css).href;
-                for (const surface of [document.body, document.querySelector('.ag-heading')]) {
-                    const actual = getComputedStyle(surface, '::before').backgroundImage.match(/url\("(.*?)"\)/)?.[1];
-                    if (actual !== expected) throw new Error('Background texture resolves outside the installed pack: ' + actual);
-                    const img = new Image();
-                    img.src = actual;
-                    await img.decode();
-                }
+                const actual = getComputedStyle(document.body, '::before').backgroundImage.match(/url\("(.*?)"\)/)?.[1];
+                if (actual !== expected) throw new Error('Background texture resolves outside the installed pack: ' + actual);
+                const img = new Image();
+                img.src = expected;
+                await img.decode();
             });
-            assert.ok(await page.evaluate(() =>
-                getComputedStyle(document.body, '::before').backgroundImage.includes('optical-glass.webp')));
             if (shots) {
                 await page.evaluate(() => { const p = apioaiAppearance.get(); apioaiAppearance.set(p.mode, false, p.color, 'gradient'); });
                 await page.screenshot({ path: path.join(shots, id + '-gradient.png') });
@@ -245,10 +307,12 @@ async function verifyDesigns(page, browser, shots) {
         for (const width of [390, 320]) {
             await page.setViewportSize({ width, height: 844 });
             await verifyInterfaceColumns(dashboard, true, true);
+            if (key !== 'dream') await verifyPanelHeader(page);
             assert.ok(await page.locator('.ag-content-scroll').evaluate(el => el.scrollWidth <= el.clientWidth + 2));
             if (shots && width === 390) await page.screenshot({ path: path.join(shots, id + '-phone.png') });
         }
         await page.setViewportSize({ width: 1320, height: 820 });
+        if (id === 'apioai-liquid-glass') await verifyLiquidGlass(page);
         console.log('Verified LuCI theme selection, login and overview for', name);
     }
     await page.goto(settings);

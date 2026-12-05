@@ -57,20 +57,19 @@ start_network_lab() {
     probe_ip=198.51.100.23
     # Only the disposable test image trusts this local GeoIP fixture.
     openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=OEC lab' \
-        -addext 'subjectAltName=DNS:api.ip.sb,DNS:github.com' -addext 'basicConstraints=critical,CA:TRUE' \
+        -addext 'subjectAltName=DNS:dns.alidns.com,DNS:myip.ipip.net,DNS:api.ip.sb,DNS:github.com' -addext 'basicConstraints=critical,CA:TRUE' \
         -keyout "$work/geoip.key" -out "$work/geoip.crt" >/dev/null 2>&1
     guest sh -c 'cat >> /etc/ssl/certs/ca-certificates.crt' < "$work/geoip.crt"
-    printf '%s api.ip.sb github.com\n' "$probe_ip" | guest sh -c 'cat >> /etc/hosts'
+    printf '%s github.com\n198.18.0.23 dns.alidns.com myip.ipip.net api.ip.sb\n' "$probe_ip" | guest sh -c 'cat >> /etc/hosts'
     for ns in phone home; do
         ip -n "$ns" addr add "$probe_ip/32" dev lo
+        ip -n "$ns" addr add 223.5.5.5/32 dev lo
         local pack_dir="$work/$ns/mwyou/apioai-wrt-ui/releases/download/v$OEC_STYLE_VERSION"
         mkdir -p "$pack_dir"
         cp "$OEC_STYLE_PACKS/"*.tar "$pack_dir/"
         echo "$ns" > "$work/$ns/index.html"
-        printf '{"isp":"Test %s ISP","asn":64512,"ip":"192.0.2.1"}\n' "$ns" > "$work/$ns/geoip"
         peer "$ns" python3 -m http.server 8000 --bind "$probe_ip" --directory "$work/$ns" >"$work/$ns-http.log" 2>&1 &
-        (cd "$work/$ns" && exec ip netns exec "$ns" openssl s_server -quiet -WWW -accept "$probe_ip:443" \
-            -cert "$work/geoip.crt" -key "$work/geoip.key") >"$work/$ns-geoip.log" 2>&1 &
+        peer "$ns" python3 devices/oec/verify-carrier-server.py "$work/$ns" "$probe_ip" >"$work/$ns-geoip.log" 2>&1 &
     done
     ip -n phone addr add 172.26.0.1/24 dev tether
     ip -n phone -6 addr add 2001:db8:ffff::23/128 dev lo nodad
@@ -234,7 +233,16 @@ exercise_wired_roles() {
     await_check 'downstream IPv6 through the USB uplink' peer client ping -6 -c 1 -W 1 2001:db8:ffff::23
     await_check 'USB forwarding' peer_fetch client "http://$probe_ip:8000/"
     [[ $(peer_fetch client "http://$probe_ip:8000/") == phone ]]
-    guest ubus -t 8 call apioai.network carrier | jq -e '. == {"organization":"Test phone ISP","asn":64512}'
+    # Mimic a router-local transparent proxy. The lookup must reach both TLS
+    # endpoints as a direct socket, even with Fake-IP hosts and a proxy environment.
+    guest nft add table inet carrier_test
+    guest nft 'add chain inet carrier_test out { type nat hook output priority -105; policy accept; }'
+    guest nft "add rule inet carrier_test out ip daddr { 223.5.5.5, $probe_ip } tcp dport 443 meta skgid != 65534 redirect to :17993"
+    guest env HTTPS_PROXY=http://127.0.0.1:17993 ALL_PROXY=http://127.0.0.1:17993 \
+        ucode /usr/libexec/rpcd/apioai.network call carrier | jq -e '. == {"organization":"移动"}'
+    guest nft "add rule inet carrier_test out ip daddr { 223.5.5.5, $probe_ip } tcp dport 443 redirect to :17993"
+    guest ubus -t 10 call apioai.network carrier | jq -e '. == {}'
+    guest nft delete table inet carrier_test
     check_ipv6_leases 'router with USB IPv6 relay'
     echo 'First boot is a DHCP-serving router with or without a phone'
 
