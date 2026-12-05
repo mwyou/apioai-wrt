@@ -104,11 +104,19 @@ async function verifyTextSettings(page) {
         'label[for=ag-font-color]', '#ag-font', '.ag-manager .ag-note'];
     const actual = () => page.evaluate(selectors => selectors.map(s => {
         const css = getComputedStyle(document.querySelector(s));
-        return [css.color, css.fontWeight];
+        return [css.webkitTextFillColor, css.fontWeight];
     }), samples);
+    const surfaces = () => page.evaluate(() => ['.ag-manager .ag-panel', '.ag-sidebar', '#ag-font',
+        '#ag-font-color + input', '.ag-heading', '.ag-icon'].map(selector => {
+        const el = document.querySelector(selector), s = getComputedStyle(el);
+        return [s.color, s.backgroundColor, s.backgroundImage, s.borderTopColor, s.boxShadow, s.backdropFilter,
+            el.matches('.ag-icon') ? s.webkitTextFillColor : null];
+    }));
     await mode.selectOption('light');
     const original = await actual(), light = await color.inputValue();
+    const lightSurfaces = await surfaces();
     await color.fill('91284d');
+    assert.deepEqual(await surfaces(), lightSurfaces, 'A font colour change leaves the materials and icons intact');
     await weight.selectOption('bold');
     assert.ok((await actual()).every(([c, w]) => c === 'rgb(145, 40, 77)' && w === '700'));
     const icon = await page.locator('.ag-icon').first().evaluate(el => [getComputedStyle(el).fontFamily, getComputedStyle(el).fontWeight]);
@@ -116,7 +124,9 @@ async function verifyTextSettings(page) {
     assert.equal(icon[1], '400');
     await mode.selectOption('dark');
     const dark = await color.inputValue();
+    const darkSurfaces = await surfaces();
     await page.locator('#ag-font-color').fill('#bdeff4');
+    assert.deepEqual(await surfaces(), darkSurfaces);
     await weight.selectOption('normal');
     await page.reload();
     assert.equal(await color.inputValue(), '#BDEFF4');
@@ -175,6 +185,7 @@ async function verifyRefractionWidth(page, overview) {
     const transparency = page.getByRole('slider', {name: '面板透明度'});
     const original = await transparency.inputValue();
     const mode = await page.getByLabel('外观模式').inputValue();
+    await panel.getByRole('button', {name:'清透',exact:true}).click();
     await set(transparency, 100);
     for (const [w, s, r] of [[20, 0, 0], [20, 100, 0], [100, 100, 0], [100, 100, 100], [100, 300, 100]]) {
         await set(width, w); await set(strength, s); await set(relief, r);
@@ -267,4 +278,89 @@ async function verifyReadingContrast(page) {
     }
 }
 
-module.exports = { verifyPeriodDrag, verifyFont, verifyBaseColors, verifyReadingContrast, verifyTextSettings, verifyRefractionWidth };
+async function verifyScrolledGlass(page) {
+    const card = page.locator('.ag-manager .ag-panel').filter({has: page.locator('#ag-look')});
+    await card.waitFor();
+    const geometry = await card.evaluate(el => {
+        const scroll = el.closest('.ag-content-scroll'), top = scroll.getBoundingClientRect().top;
+        scroll.scrollTop += el.getBoundingClientRect().top - top + 150;
+        const rect = el.getBoundingClientRect();
+        if (rect.top >= top || rect.bottom <= top + 80) throw Error('Expected a partially clipped settings card');
+        const x = Math.round(rect.left + rect.width * .46);
+        return {x, y: Math.ceil(top + 50), clip: {x: x - 60, y: 0, width: 120, height: Math.floor(top)}};
+    });
+    const shot = () => page.screenshot({clip:geometry.clip});
+    const before = await shot();
+    async function unchanged() {
+        const after = await shot();
+        if (before.equals(after)) return true;
+        return page.evaluate(async shots => {
+            const pixels = await Promise.all(shots.map(async data => {
+                const image = new Image(); image.src = 'data:image/png;base64,' + data; await image.decode();
+                const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+                const ctx = canvas.getContext('2d'); ctx.drawImage(image, 0, 0);
+                return ctx.getImageData(0, 0, image.width, image.height).data;
+            }));
+            // A promoted backdrop can round an 8-bit channel differently on a fractional mobile layout.
+            return pixels[0].every((channel, i) => Math.abs(channel - pixels[1][i]) <= 2);
+        }, [before,after].map(img => img.toString('base64')));
+    }
+    await page.mouse.move(geometry.x, geometry.y);
+    await page.mouse.down();
+    try {
+        await page.waitForFunction(() => document.querySelector('.ag-manager .ag-panel:has(#ag-look)[data-water-contact]'));
+        assert.ok(await unchanged(), 'A partially scrolled glass card must stay below the header on press');
+        await page.mouse.move(geometry.x + 18, geometry.y - 12, {steps:4});
+        assert.ok(await unchanged(), 'Dragging the glass must respect the scrollport clip');
+    } finally { await page.mouse.up(); }
+    assert.ok(await unchanged(), 'The glass recoil must stay inside its scrollport');
+    await page.waitForFunction(() => !document.querySelector('[data-water-contact]'));
+}
+
+async function verifyGlassLayers(page) {
+    const settings = page.url(), edit = page.getByLabel('调整图层');
+    const slider = (label, value) => page.getByRole('slider', {name:label, exact:true}).evaluate((el, v) => {
+        el.value = v; el.dispatchEvent(new Event('input', {bubbles:true}));
+    }, value);
+    const panel = page.locator('.ag-material-panel');
+    const strengths = [['frame',35], ['navigation',75], ['navButtons',110], ['controls',130], ['dialogs',180], ['cards',165]];
+    for (const [layer, strength] of strengths) {
+        await edit.selectOption(layer);
+        await slider('折射强度', strength);
+        if (layer === 'navButtons') {
+            await panel.getByRole('button', {name:'磨砂',exact:true}).click();
+            await slider('磨砂半径', 9);
+            await page.waitForFunction(() => ['#ag-nav a','#ag-toggle-look'].every(selector => {
+                const el = document.querySelector(selector);
+                return el?.dataset.waterLayer === 'navButtons' && getComputedStyle(el).backdropFilter.includes('blur(9px)');
+            }));
+        }
+    }
+    await slider('折射宽度', 100);
+    await slider('本层透明度', 99);
+    await panel.getByRole('button', {name:'磨砂',exact:true}).click();
+    await slider('磨砂半径', 17);
+    await page.reload();
+    assert.equal(await edit.inputValue(), 'cards');
+    assert.equal(await page.getByRole('slider', {name:'折射强度'}).inputValue(), '165');
+    await page.goto(settings.replace(/system\/apioai\/?$/, 'status/nftables'));
+    const chain = page.locator('.nft-chain.cbi-section').first();
+    await chain.waitFor();
+    await chain.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => document.querySelector('.nft-chain')?.style.getPropertyValue('--liquid-filter'));
+    assert.deepEqual(await chain.evaluate(el => {
+        const s = getComputedStyle(el), h = document.querySelector('.ag-heading');
+        return [el.dataset.waterLayer, s.backdropFilter.includes('blur(17px)'), el.style.getPropertyValue('--layer-fill'),
+            h.dataset.waterLayer, getComputedStyle(h).backdropFilter.includes('blur(17px)'), el.querySelectorAll('[data-water-native]').length];
+    }), ['cards', true, '1%', 'navigation', false, 0]);
+    await page.goto(settings);
+    for (const [layer, strength] of strengths.reverse()) {
+        await edit.selectOption(layer);
+        assert.equal(await page.getByRole('slider', {name:'折射强度'}).inputValue(), String(strength));
+        await panel.getByRole('button', {name:'恢复本层默认'}).click();
+        assert.equal(await page.getByRole('slider', {name:'折射强度'}).inputValue(), layer === 'frame' ? '0' : '85');
+    }
+    await edit.selectOption('all');
+}
+
+module.exports = { verifyPeriodDrag, verifyFont, verifyBaseColors, verifyReadingContrast, verifyTextSettings, verifyRefractionWidth, verifyScrolledGlass, verifyGlassLayers };

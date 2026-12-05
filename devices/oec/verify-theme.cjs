@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const execFile = require('node:util').promisify(require('node:child_process').execFile);
 const { chromium } = require('playwright-core');
-const { verifyPeriodDrag, verifyFont, verifyBaseColors, verifyReadingContrast, verifyTextSettings, verifyRefractionWidth } = require('./verify-appearance.cjs');
+const { verifyPeriodDrag, verifyFont, verifyBaseColors, verifyReadingContrast, verifyTextSettings, verifyRefractionWidth, verifyScrolledGlass, verifyGlassLayers } = require('./verify-appearance.cjs');
 const base = 'http://127.0.0.1:8081/cgi-bin/luci/';
 
 async function verifyInterfaceColumns(dashboard, dhcpEnabled, stacked = false) {
@@ -234,7 +234,7 @@ async function verifyPanelHeader(page) {
         return moved && after.top === before.top && fade.content === 'none' && fade.maskImage === 'none' &&
             after.bottom <= content.getBoundingClientRect().top && after.height >= 50 && after.height <= 70 &&
             parseFloat(getComputedStyle(el).paddingBlockStart) >= 9 &&
-            getComputedStyle(el.parentElement).overflow === 'visible' &&
+            getComputedStyle(el.parentElement).overflow === (document.querySelector('.ag-frame-glass') ? 'clip' : 'visible') &&
             parseFloat(gutter.paddingInlineStart) >= 6 && content.getBoundingClientRect().top - after.bottom >= 9;
     }), 'Overview has a compact header above the independent scrolling region');
 }
@@ -320,6 +320,8 @@ async function verifyDesigns(page, browser, shots) {
             await page.waitForFunction(() => document.querySelector('.ag-drop-stage')?.dropSurface?.image?.naturalWidth > 1200);
             await verifyWaterSettings(page);
             await verifyRefractionWidth(page, overview);
+            await verifyScrolledGlass(page);
+            await verifyGlassLayers(page);
         }
         const hasTexture = ['apioai-liquid-glass', 'apioai-glassmorphism'].includes(id);
         await verifyFont(page);
