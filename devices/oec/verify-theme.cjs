@@ -331,21 +331,43 @@ async function verifyDesigns(page, browser, shots) {
         await transparency.focus();
         await page.keyboard.press('End');
         assert.equal(await transparency.inputValue(), '100');
-        await page.getByLabel('壁纸图片').setInputFiles({
-            name: 'wallpaper.png', mimeType: 'image/png', buffer: await page.locator('.ag-mark').first().screenshot()
-        });
-        await page.waitForFunction(() => document.documentElement.dataset.backdrop === 'custom');
-        await page.reload();
-        await page.waitForFunction(() => getComputedStyle(document.body, '::before').backgroundImage.includes('blob:'));
-        assert.equal(await transparency.inputValue(), '100');
-        await transparency.evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event('input', {bubbles:true})); }, initialTransparency);
-        await page.locator('#ag-backdrop').selectOption(hasTexture ? 'optical' : 'gradient');
-        if (hasTexture) {
-            await page.locator('#ag-backdrop').selectOption('gradient');
+        const file = page.getByLabel('壁纸图片');
+        if (key === 'neumorphism') {
+            assert.equal(await file.count(), 0);
+            assert.equal(await page.locator('.ag-wallpaper-library').count(), 0);
+            assert.equal(await page.locator('html').getAttribute('data-backdrop'), null);
+        } else {
+            const tile = page.locator('.ag-wallpaper-tile').filter({hasText: 'wallpaper.png'});
+            if (key === 'liquid-glass') {
+                await page.waitForFunction(() => document.querySelector('.ag-wallpaper-tile:not(:disabled)'));
+                await file.setInputFiles({name: 'wallpaper.png', mimeType: 'image/png', buffer: await page.locator('.ag-mark').first().screenshot()});
+            }
+            // Glassmorphism and Dream must find the very same image without uploading it again.
+            await tile.click();
+            await page.waitForFunction(() => document.documentElement.dataset.backdrop === 'custom');
+            const id = await tile.getAttribute('data-wallpaper-id');
             await page.reload();
-            assert.equal(await page.locator('#ag-backdrop').inputValue(), 'gradient');
-            await page.locator('#ag-backdrop').selectOption('optical');
+            await page.waitForFunction(id => getComputedStyle(document.body, '::before').backgroundImage.includes('apioai-wallpaper?id=' + id), id);
+            assert.equal(await transparency.inputValue(), '100');
+            const phone = await browser.newPage({viewport:{width:390,height:844}});
+            try {
+                await phone.goto(overview);
+                await phone.locator('.ag-login').waitFor();
+                const bg = await phone.locator('body').evaluate(el => getComputedStyle(el, '::before').backgroundImage);
+                assert.ok(bg.includes('apioai-wallpaper?id=' + id), 'A fresh signed-out phone receives the selected login wallpaper');
+                const src = bg.match(/url\("([^"]+)"\)/)[1];
+                const response = await phone.request.get(src);
+                assert.ok(response.ok()); assert.match(response.headers()['content-type'], /image\/webp/);
+                assert.equal((await response.body()).subarray(0,4).toString(), 'RIFF');
+            } finally { await phone.close(); }
+            for (const target of hasTexture ? ['gradient', 'optical'] : ['gradient']) {
+                await page.locator('#ag-backdrop').selectOption(target);
+                await page.waitForFunction(choice => apioaiAppearance.get().sharedChoice === choice, target);
+                await page.reload();
+                assert.equal(await page.locator('#ag-backdrop').inputValue(), target);
+            }
         }
+        await transparency.evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event('input', {bubbles:true})); }, initialTransparency);
         const guest = await browser.newPage({ viewport: page.viewportSize(), colorScheme: 'light' });
         try {
             await guest.goto(overview);
