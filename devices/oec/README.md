@@ -16,6 +16,8 @@ OECWRT 是 apioai-wrt 的网心云 OEC 适配，基于 ImmortalWrt 25.12.2 和 L
 
 打开 **状态总览 → 网络接口 → WAN** 可以查看出口运营商。OEC 经当前上联访问 IP.SB，切换 USB 共享或有线旁路后重新识别。如果查询经过代理或 VPN，会显示相应公网出口的归属。
 
+首次启动使用 **Liquid Glass**。在 **系统 → 主题设置 → 界面风格** 可以选择 **Glassmorphism** 或 **Neumorphism**，点击「保存并应用」。各套风格各自保存颜色与外观偏好。
+
 主路由模式下，`wan6` 跟随 USB WAN 请求 IPv6 地址和前缀。针对仅通告一个公网 /64 的手机或随身 Wi-Fi，出厂配置用 odhcpd 在 USB WAN 和有线 LAN 之间中继 RA、DHCPv6 和 NDP。下游设备可自动获取公网 IPv6 地址。旁路模式使用 `oec_home` 接入主路由，由主路由负责通告。
 
 - 系统名称和默认主机名为 `OECWRT`，硬件型号为 `OEC`。固件只预装 `apioai-wrt-ui`，使用独立主题仓库发布并校验过的 APK。淡粉色主题的登录壁纸随固件保存在 `/www/luci-static/apioai-wrt-ui/login-background.png`。电脑侧栏和手机顶部导航列出所有授权分组和二级入口。插件子页在右侧页签中切换，页标题固定，正文独立滚动。「主题设置」可切换深浅色或降低透明度，偏好保存在当前浏览器。[独立主题与安装包](https://github.com/mwyou/apioai-wrt-ui/releases)
@@ -49,3 +51,5 @@ LuCI 防火墙状态页会辨认 `iptables-save` 的实际后端。发布测试�
 在 [apioai-wrt Releases](https://github.com/mwyou/apioai-wrt/releases) 选择以 `oec-k6.12.` 开头的发布，下载 `.img.gz` 与 `SHA256SUMS`。文件名含 `wxy-oect`、内核版本和源码提交短号。`packages.json` 和 `usb-net-drivers.txt` 分别记录软件版本和 USB 网卡驱动。固件更新沿用上文的 A/B 升级方式。
 
 在 [构建工作流](https://github.com/mwyou/apioai-wrt/actions/workflows/firmware.yml) 选择 `immortalwrt` 分支和 `oec` 设备。发布测试从成品镜像检查 OEC 设备树和 eMMC 分区，使用虚拟 USB 上游、有线下游和 SATA 磁盘验证路由切换、LuCI、Docker 编排和防火墙。板级来源固定在 [profile.json](profile.json)，出厂定制位于 [files](files)。
+
+同名的上游 6.12.81 内核包曾被替换。本设备从 [r14.1 的已校验镜像](https://github.com/mwyou/apioai-wrt/releases/tag/oec-k6.12.81-r14.1) 读取原有内核、initramfs 和模块。仓库中的基础 DTB 取自 ophub 的 rk35xx 6.12.81 发布包，叠加本项目的前灯配置后已与 r14.1 的设备树逐字节核对。来源及 SHA‑256 见设备配置。

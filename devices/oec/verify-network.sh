@@ -93,8 +93,11 @@ start_network_lab() {
         sh /etc/uci-defaults/90-apioai-wrt-ui
         sh /etc/uci-defaults/99-oec
         test "$(uci get luci.main.mediaurlbase)" = /luci-static/apioai-wrt-ui
-        test "$(uci show luci.themes | grep -c "^luci\.themes\.")" = 1
-        test "$(uci get luci.themes.Apioai_Wrt_UI)" = /luci-static/apioai-wrt-ui
+        test "$(uci show luci.themes | grep -c "^luci\.themes\.")" = 4
+        test "$(uci get luci.themes.Sweet_Dream)" = /luci-static/apioai-wrt-ui
+        test "$(uci get luci.themes.Liquid_Glass)" = /luci-static/apioai-liquid-glass
+        test "$(uci get luci.themes.Glassmorphism)" = /luci-static/apioai-glassmorphism
+        test "$(uci get luci.themes.Neumorphism)" = /luci-static/apioai-neumorphism
         echo OECWRT > /proc/sys/kernel/hostname
         password=$(cat /proc/sys/kernel/random/uuid)
         umask 077

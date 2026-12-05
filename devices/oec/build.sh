@@ -33,11 +33,20 @@ kernel_repo=$(jq -er '.kernel.repository' "$lock")
 tag=$(jq -er '.kernel.tag' "$lock")
 digest=$(jq -er '.kernel.sha256' "$lock")
 [[ $digest =~ ^[0-9a-f]{64}$ && $tag == kernel_rk35xx ]]
-gh release download "$tag" --repo "$kernel_repo" --pattern "$kernel.tar.gz" --dir "$work"
-printf '%s  %s\n' "$digest" "$work/$kernel.tar.gz" | sha256sum --check
 cache="$packager/make-openwrt/kernel/rk35xx"
 mkdir -p "$cache"
-tar -xzf "$work/$kernel.tar.gz" -C "$cache"
+if jq -e '.kernel.snapshot' "$lock" >/dev/null; then
+    image=$(jq -er '.kernel.snapshot.asset' "$lock")
+    gh release download "$(jq -er '.kernel.snapshot.tag' "$lock")" --repo "$(jq -er '.kernel.snapshot.repository' "$lock")" --pattern "$image" --dir "$work"
+    printf '%s  %s\n' "$(jq -er '.kernel.snapshot.sha256' "$lock")" "$work/$image" | sha256sum --check
+    gzip -dc "$work/$image" | dd of="$work/kernel-source.img" conv=sparse status=none
+    sudo bash "$profile/kernel-from-image.sh" "$work/kernel-source.img" "$cache/$kernel" "$profile"
+    rm -f "$work/kernel-source.img" "$work/$image"
+else
+    gh release download "$tag" --repo "$kernel_repo" --pattern "$kernel.tar.gz" --dir "$work"
+    printf '%s  %s\n' "$digest" "$work/$kernel.tar.gz" | sha256sum --check
+    tar -xzf "$work/$kernel.tar.gz" -C "$cache"
+fi
 [[ -d "$cache/$kernel" ]]
 bash "$profile/build-rootfs.sh" "$builder" "$packager" "$kernel"
 (cd "$packager" && sudo ./remake -b "$board" -s 384/2560 -r "$kernel_repo" -k "$kernel" -a false -n apioai-wrt)

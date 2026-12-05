@@ -12,15 +12,23 @@
     "upstream_fix": "1e7cc9f5804f00c7816b7710985a1198faafdc45"
   },
   "theme": {
-    "version": "1.4.18-r1",
-    "sha256": "6549bff1f058614c0316485037203ea7b598e55b2a16349074eb9171f269e3d6"
+    "version": "1.4.21-r1",
+    "sha256": "b1e13d89669810bd7487034af43cce670ebe71cd7210799b7df27c4a9bd470f5"
   },
   "board": "wxy-oect",
   "kernel": {
     "version": "6.12.81",
     "repository": "ophub/kernel",
     "tag": "kernel_rk35xx",
-    "sha256": "8a4050956d82a76ee99c02d0f216ce622d73e606b9cd9ccd88df6cd04b4fb867"
+    "sha256": "8a4050956d82a76ee99c02d0f216ce622d73e606b9cd9ccd88df6cd04b4fb867",
+    "snapshot": {
+      "repository": "mwyou/apioai-wrt",
+      "tag": "oec-k6.12.81-r14.1",
+      "asset": "apioai-wrt_oec_wxy-oect_k6.12.81_4d35d81438.img.gz",
+      "sha256": "41afbfffbdd6dc1483d96364b182f81cc629dc7fbcbd9730ebfe2407961ba179",
+      "base_dtb": "rk3566-wxy-oec-turbo-4g.dtb",
+      "base_dtb_sha256": "4ef6db188261ea75e4e58ee7ac0cb48183fe4fa300f27d092d8206b063dfe2a9"
+    }
   },
   "sources": {
     "base_recipes": {

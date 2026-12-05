@@ -167,6 +167,81 @@ async function verifyTraffic(page) {
     await card.getByText('当前上传', { exact: true }).waitFor();
 }
 
+async function verifyDesigns(page, browser, shots) {
+    const overview = base + 'admin/status/overview';
+    const settings = base + 'admin/system/apioai';
+    const designs = [
+        ['apioai-liquid-glass', 'Liquid Glass'], ['apioai-glassmorphism', 'Glassmorphism'],
+        ['apioai-neumorphism', 'Neumorphism'], ['apioai-wrt-ui', '甜梦']
+    ];
+    for (const [id, name] of designs) {
+        await page.goto(settings);
+        await page.locator('#ag-look').waitFor();
+        await page.evaluate(id => {
+            const map = L.dom.findClassInstance(document.querySelector('#view .cbi-map'));
+            const option = map.lookupOption('mediaurlbase', 'main')[0];
+            option.getUIElement('main').setValue('/luci-static/' + id);
+        }, id);
+        await page.locator('.cbi-page-actions .cbi-button-apply').first().click();
+        // Wait for LuCI to confirm the UCI change and reload the current page.
+        await page.waitForFunction(id => document.documentElement.dataset.design === id, id, { timeout: 60000 });
+        await page.getByRole('heading', { name, exact: true }).waitFor();
+        const hasTexture = ['apioai-liquid-glass', 'apioai-glassmorphism'].includes(id);
+        assert.equal(await page.locator('#ag-backdrop').count(), Number(hasTexture));
+        if (hasTexture) {
+            await page.locator('#ag-backdrop').selectOption('gradient');
+            await page.reload();
+            assert.equal(await page.locator('#ag-backdrop').inputValue(), 'gradient');
+            await page.locator('#ag-backdrop').selectOption('optical');
+        }
+        const guest = await browser.newPage({ viewport: page.viewportSize(), colorScheme: 'light' });
+        try {
+            await guest.goto(overview);
+            await guest.locator('.ag-login > small').filter({ hasText: name }).waitFor();
+            assert.ok(await guest.locator('.ag-mark').evaluate(async img => { await img.decode(); return img.naturalWidth > 0; }));
+            if (shots) await guest.screenshot({ path: path.join(shots, id + '-login.png') });
+        } finally {
+            await guest.close();
+        }
+        await page.goto(overview);
+        const dashboard = page.locator('#ag-dashboard');
+        await verifyInterfaceColumns(dashboard, true);
+        await page.locator('.ag-nav-group a').first().waitFor();
+        await dashboard.locator('[data-module="10_system"] .table').waitFor();
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        const sidebar = page.locator('.ag-sidebar');
+        if (id === 'apioai-liquid-glass')
+            await page.waitForFunction(() => getComputedStyle(document.querySelector('.ag-sidebar')).backdropFilter.includes('url('));
+        if (id === 'apioai-glassmorphism')
+            assert.match(await sidebar.evaluate(el => getComputedStyle(el).backdropFilter), /blur/);
+        if (id === 'apioai-neumorphism')
+            assert.equal(await sidebar.evaluate(el => getComputedStyle(el).backdropFilter), 'none');
+        if (hasTexture) {
+            await page.evaluate(async () => {
+                const img = new Image();
+                img.src = '/luci-static/apioai-wrt-ui/optical-glass.webp';
+                await img.decode();
+            });
+            assert.ok(await page.evaluate(() =>
+                getComputedStyle(document.body, '::before').backgroundImage.includes('optical-glass.webp')));
+            if (shots) {
+                await page.evaluate(() => { const p = apioaiAppearance.get(); apioaiAppearance.set(p.mode, false, p.color, 'gradient'); });
+                await page.screenshot({ path: path.join(shots, id + '-gradient.png') });
+                await page.evaluate(() => { const p = apioaiAppearance.get(); apioaiAppearance.set(p.mode, false, p.color, 'optical'); });
+            }
+        }
+        if (shots) await page.screenshot({ path: path.join(shots, id + '-desktop.png') });
+        for (const width of [390, 320]) {
+            await page.setViewportSize({ width, height: 844 });
+            await verifyInterfaceColumns(dashboard, true, true);
+            assert.ok(await page.locator('.ag-content-scroll').evaluate(el => el.scrollWidth <= el.clientWidth + 2));
+            if (shots && width === 390) await page.screenshot({ path: path.join(shots, id + '-phone.png') });
+        }
+        await page.setViewportSize({ width: 1320, height: 820 });
+        console.log('Verified LuCI theme selection, login and overview for', name);
+    }
+}
+
 async function verifyLeaseActions(page, table) {
     const content = page.locator('.ag-content-scroll');
     const previousTop = await content.evaluate(el => el.scrollTop);
@@ -381,7 +456,7 @@ async function verifyEventLabels(page) {
         await page.emulateMedia({ colorScheme: 'dark' });
         const glass = dashboard.locator('.ag-ports');
         await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
-        assert.ok(await glass.evaluate(el => getComputedStyle(el).backdropFilter.includes('blur(40px)')));
+        assert.ok(await glass.evaluate(el => getComputedStyle(el).backdropFilter.includes('blur(21px)')));
         if (shots) await page.screenshot({ path: path.join(shots, 'overview-dark.png'), animations: 'disabled' });
         await page.setViewportSize({ width: 390, height: 844 });
         await verifyInterfaceColumns(dashboard, true, true);
@@ -513,6 +588,9 @@ async function verifyEventLabels(page) {
         await page.locator('#modal_overlay .modal .cbi-value:visible').first().waitFor();
         await page.locator('#modal_overlay').getByRole('button', { name: /取消|关闭|Dismiss|Cancel/ }).last().click();
         if (shots) await page.screenshot({ path: path.join(shots, 'interfaces.png') });
+        await page.emulateMedia({ colorScheme: 'light' });
+        await page.evaluate(() => apioaiAppearance.set('auto', false, apioaiAppearance.defaultColor));
+        await verifyDesigns(page, browser, shots);
         await page.locator('#ag-nav a[href$="/admin/network/oecmode"]').click();
         assert.ok(await page.locator('form:has(#oec-mode-role)').evaluate(el => getComputedStyle(el).display === 'grid'));
         await page.locator('#oec-mode-routerIp').fill('192.168.22.1');
