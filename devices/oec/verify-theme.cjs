@@ -678,6 +678,10 @@ async function verifyEventLabels(page) {
         await page.getByRole('button', { name: '关闭', exact: true }).click();
         assert.deepEqual(await shell(), original);
         const menu = page.locator('#ag-nav');
+        const services = menu.locator('[aria-labelledby="ag-group-admin-services"]');
+        assert.equal(await menu.locator('#ag-group-admin-vpn, #ag-group-admin-control, #ag-group-admin-nas').count(), 0);
+        for (const path of ['vpn/easytier', 'vpn/cloudflared', 'nas/samba4', 'control/wolultra', 'system/ttyd'])
+            assert.equal(await services.locator('a[href$="/admin/' + path + '"]').count(), 1);
         const dockerman = menu.locator('a[href$="/admin/services/dockerman"]');
         await dockerman.waitFor({ state: 'visible' });
         assert.equal(await menu.locator('a[href*="/dockerman/"], a[href*="/easytier/"]').count(), 0);
@@ -796,6 +800,7 @@ async function verifyEventLabels(page) {
         };
         await menu.locator('a[href$="/admin/system/ttyd"]').click();
         await checkTerminal();
+        assert.equal(await menu.locator('.ag-nav-index [aria-current]').getAttribute('href'), '#ag-group-admin-services');
         await page.locator('.ag-heading').getByRole('link', { name: '配置', exact: true }).click();
         const command = page.locator('input[id$=".command"]').first();
         await command.waitFor();
