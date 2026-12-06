@@ -183,7 +183,7 @@ async function verifyLiquidGlass(page) {
             assert.ok(await main.evaluate(async el => {
                 await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
                 const base = el.querySelector('.ag-frame-glass').getBoundingClientRect();
-                const opening = el.querySelector('.ag-content-scroll').getBoundingClientRect();
+                const opening = el.querySelector('#ag-page-content').getBoundingClientRect();
                 return ['left','top','right','bottom'].every(side => Math.abs(base[side] - opening[side]) < .5);
             }), 'The base and the rounded opening coincide at ' + factor + '× zoom');
         } finally { await main.evaluate(el => el.style.removeProperty('zoom')); }
@@ -468,7 +468,7 @@ async function verifyDesigns(page, browser, shots) {
             await page.setViewportSize({ width, height: 844 });
             await verifyInterfaceColumns(dashboard, true, true);
             await verifyPanelHeader(page);
-            assert.ok(await page.locator('.ag-content-scroll').evaluate(el => el.scrollWidth <= el.clientWidth + 2));
+            assert.ok(await page.locator('#ag-page-content').evaluate(el => el.scrollWidth <= el.clientWidth + 2));
             if (shots && width === 390) await page.screenshot({ path: path.join(shots, id + '-phone.png') });
         }
         await page.setViewportSize({ width: 1320, height: 820 });
@@ -493,7 +493,8 @@ async function verifyDesigns(page, browser, shots) {
 }
 
 async function verifyLeaseActions(page, table) {
-    const content = page.locator('.ag-content-scroll');
+    await table.waitFor();
+    const content = page.locator('#ag-page-content');
     const previousTop = await content.evaluate(el => el.scrollTop);
     const row = table.locator('tr').filter({ has: page.getByText(process.env.OEC_TEST_LEASE, { exact: true }) });
     const reserve = row.getByRole('button', { name: '设为静态' });
@@ -537,7 +538,7 @@ async function verifyEventLabels(page) {
             const rects = Array.from(range.getClientRects());
             return rects.length && rects.every(rect => Math.abs(rect.top - rects[0].top) < 1);
         })), 'Docker action names must fit on a single line');
-        assert.ok(await page.locator('.ag-content-scroll').evaluate(el => el.scrollWidth <= el.clientWidth + 2));
+        assert.ok(await page.locator('#ag-page-content').evaluate(el => el.scrollWidth <= el.clientWidth + 2));
     }
     await page.setViewportSize(originalSize);
     await page.locator('#event-type-filter').selectOption('container');
@@ -652,14 +653,14 @@ async function verifyEventLabels(page) {
         assert.ok(overview, 'Status cards share columns, row heights and a full-width lease list');
         await page.locator('#ag-nav a[href$="/admin/network/network"]').waitFor();
         await verifyTraffic(page);
-        const shell = () => page.evaluate(() => ['.ag-sidebar', '.ag-heading', '.ag-content-scroll'].map(selector => {
+        const shell = () => page.evaluate(() => ['.ag-sidebar', '.ag-heading', '#ag-page-content'].map(selector => {
             const rect = document.querySelector(selector).getBoundingClientRect();
             return [rect.left, rect.top, rect.width, rect.height];
         }));
         const original = await shell();
-        await page.locator('.ag-content-scroll').evaluate(el => { el.scrollTop = 180; });
+        await page.locator('#ag-page-content').evaluate(el => { el.scrollTop = 180; });
         assert.deepEqual(await shell(), original);
-        assert.ok(await page.locator('.ag-content-scroll').evaluate(el => el.scrollTop > 0 && window.scrollY === 0));
+        assert.ok(await page.locator('#ag-page-content').evaluate(el => el.scrollTop > 0 && window.scrollY === 0));
         assert.equal(await page.locator('html').getAttribute('data-design'), 'apioai-neumorphism');
         await verifyPanelHeader(page);
         await page.evaluate(async () => (await L.require('ui')).changes.displayStatus('notice', E('p', 'Configuration changes applied.')));
