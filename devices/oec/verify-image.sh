@@ -184,12 +184,15 @@ test -s "$root/www/luci-static/resources/apioai/accelerators.js"
 theme_pkgs=("$builder"/packages/luci-theme-apioai-wrt-ui-*.apk)
 [[ ${#theme_pkgs[@]} == 1 ]]
 theme_version=$(jq -er '.[] | select(.name == "luci-theme-apioai-wrt-ui") | .version' results/packages.json)
+[[ $theme_version == "$(jq -er '.theme.version' "$root/etc/apioai-release.json")" ]]
 [[ ${theme_pkgs[0]##*/} == "luci-theme-apioai-wrt-ui-$theme_version.apk" ]]
 mkdir "$work/theme"
 "$apk" extract --allow-untrusted --no-chown --destination "$work/theme" "${theme_pkgs[0]}"
 for file in neumorphism.css glass.css luci.css applications.css dropdowns.js realtime.css realtime.js icons.css icons.woff2 appearance.js APIOAI-square.png; do
     cmp "$work/theme/www/luci-static/apioai-wrt-ui/$file" "$root/www/luci-static/apioai-wrt-ui/$file"
 done
+theme_docs=usr/share/doc/luci-theme-apioai-wrt-ui
+diff -r "$work/theme/$theme_docs" "$root/$theme_docs"
 [[ ! -e "$root/www/luci-static/argon" && ! -e "$root/www/luci-static/bootstrap" ]]
 bash devices/oec/verify-settings.sh "$root" "$work"
 # Exercise the legacy notification in the actual packaged LuCI module.

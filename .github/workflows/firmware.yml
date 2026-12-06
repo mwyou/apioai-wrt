@@ -105,6 +105,9 @@ jobs:
           version=$(jq -er '.immortalwrt' results/build-info.json)
           tag="$DEVICE-k$KERNEL-r$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
           printf '适用设备：%s。基于 ImmortalWrt %s，Linux %s。\n\n' "$title" "$version" "$KERNEL" > "$RUNNER_TEMP/notes.md"
+          if [[ -f results/packages.json ]]; then
+            jq -r '.[] | select(.name == "luci-theme-apioai-wrt-ui") | "镜像内置 apioai-wrt-ui \(.version)。\n"' results/packages.json >> "$RUNNER_TEMP/notes.md"
+          fi
           printf '系统镜像为 .img.gz 文件。SHA256SUMS 可校验下载，build-info.json 记录本次构建来源。\n\n[设备与刷机说明](https://github.com/%s/blob/%s/devices/%s/README.md)\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$DEVICE" >> "$RUNNER_TEMP/notes.md"
           gh release create "$tag" results/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "apioai-wrt · $title · Linux $KERNEL · #$GITHUB_RUN_NUMBER" --notes-file "$RUNNER_TEMP/notes.md"
