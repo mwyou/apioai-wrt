@@ -15,6 +15,15 @@
     "version": "1.9.0-r1",
     "sha256": "e261dc61f3baba634f1de8aba462167b217cdd18f09bbcea27a33c1de99875de"
   },
+  "wolultra": {
+    "repository": "VIKINGYFY/packages",
+    "source_commit": "3c07374818b4fc69b1cec0d9747144c8285d7c6c",
+    "version": "20261016-r1",
+    "sha256": {
+      "luci-app-wolultra": "45923292811748e7af045a519ca366b22f8d221435169e178afc42a6ac1d3a8e",
+      "luci-i18n-wolultra-zh-cn": "ea2284469864092135847d4d82f53259b83b1cd8d128ee295db27a96da2b3a10"
+    }
+  },
   "board": "wxy-oect",
   "kernel": {
     "version": "6.12.81",

@@ -10,10 +10,14 @@ mkdir -p "$builder" "$packager/openwrt-armsr"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
+check_sha256() {
+    printf '%s  %s\n' "$2" "$1" | sha256sum --check --strict
+}
+
 fetch() {
     local url=$1 destination=$2 digest=$3
     curl --fail --show-error --silent --location --retry 4 --retry-all-errors "$url" -o "$destination"
-    printf '%s  %s\n' "$digest" "$destination" | sha256sum --check --status
+    check_sha256 "$destination" "$digest"
 }
 
 version=$(jq -er '.immortalwrt' "$profile/profile.json")
@@ -69,11 +73,15 @@ fetch "$easy/EasyTier-v2.6.4-aarch64_generic-SNAPSHOT.zip" "$scratch/easytier.zi
 unzip -jq "$scratch/easytier.zip" 'easytier-2*.apk' 'luci-app-easytier-*.apk' \
     'luci-i18n-easytier-zh-cn-*.apk' -d "$builder/packages"
 
-wol=https://github.com/VIKINGYFY/packages/releases/download/apk-packages-arm64
-fetch "$wol/luci-app-wolultra-20261016-r1.apk" "$builder/packages/luci-app-wolultra-20261016-r1.apk" \
-    134e7515355482305092ca725355129fbe7cb221d9f6e9b3bc35b7d70d09ce1d
-fetch "$wol/luci-i18n-wolultra-zh-cn-20261016-r1.apk" "$builder/packages/luci-i18n-wolultra-zh-cn-20261016-r1.apk" \
-    dbeafcb2a6cc954af349e44e9e806fd778e865d6507fbfb45cf09cb068e52051
+# Upstream rebuilds these two small APKs under the same filenames.
+wol_dir="$profile/vendor/wolultra"
+wol_version=$(jq -er '.wolultra.version' "$profile/profile.json")
+for name in luci-app-wolultra luci-i18n-wolultra-zh-cn; do
+    file="$wol_dir/$name-$wol_version.apk"
+    check_sha256 "$file" "$(jq -er --arg name "$name" '.wolultra.sha256[$name]' "$profile/profile.json")"
+    install -m0644 "$file" "$builder/packages/"
+done
+install -Dm0644 "$wol_dir/NOTICE" "$builder/files/usr/share/doc/luci-app-wolultra/NOTICE"
 
 # The Rockchip updater calls openwrt-backup for the retained configuration.
 scripts=https://raw.githubusercontent.com/ophub/luci-app-amlogic/006da042e401d381f793f48c4db0fbf3db7106ab/luci-app-amlogic/root/usr/sbin

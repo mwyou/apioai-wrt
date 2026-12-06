@@ -148,6 +148,14 @@ file "$root/etc/openclash/core/clash_meta" | grep -i 'aarch64'
 apk="$builder/staging_dir/host/bin/apk"
 "$apk" --root "$root" --no-network query --format json --fields name,version --all-matches --installed '*' > results/packages.json
 jq -r '.[] | .name' results/packages.json | sort -u > "$work/names"
+wol_version=$(jq -er '.wolultra.version' "$root/etc/apioai-release.json")
+for name in luci-app-wolultra luci-i18n-wolultra-zh-cn; do
+    jq -e --arg name "$name" --arg v "$wol_version" '[.[] | select(.name == $name) | .version] == [$v]' results/packages.json
+done
+test -x "$root/etc/init.d/wolultra"
+test -s "$views/wolultra.js"
+test -s "$root/usr/lib/lua/luci/i18n/wolultra.zh-cn.lmo"
+cmp devices/oec/vendor/wolultra/NOTICE "$root/usr/share/doc/luci-app-wolultra/NOTICE"
 odhcpd_version=$(jq -er '.odhcpd.version' "$root/etc/apioai-release.json")
 jq -e --arg v "$odhcpd_version" '[.[] | select(.name == "odhcpd-ipv6only") | .version] == [$v]' results/packages.json
 mkdir "$work/odhcpd"
