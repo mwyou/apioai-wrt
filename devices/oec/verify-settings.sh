@@ -7,6 +7,8 @@ work=$2
 uci() { qemu-aarch64-static -L "$root" "$root/sbin/uci" -q -c "$root/etc/config" "$@"; }
 
 [[ $(uci get luci.main.mediaurlbase) == /luci-static/apioai-wrt-ui ]]
+[[ $(uci get apioai_style.main.active) == neumorphism ]]
+[[ -s "$root/www/luci-static/apioai-wrt-ui/neumorphism.css" ]]
 wallpaper=/www/luci-static/apioai-wrt-ui/login-background.png
 [[ -f "$root$wallpaper" && ! -L "$root$wallpaper" ]]
 cmp "devices/oec/files$wallpaper" "$root$wallpaper"

@@ -245,6 +245,10 @@ async function verifyPanelHeader(page) {
         const gutter = getComputedStyle(content);
         const windowRim = el.parentElement.querySelector('.ag-window-rim');
         const gap = content.getBoundingClientRect().top - after.bottom;
+        const frame = el.parentElement.getBoundingClientRect(), opening = content.getBoundingClientRect();
+        const inset = opening.left - frame.left;
+        if (inset < 9 || Math.abs(frame.right - opening.right - inset) > 1 ||
+            Math.abs(frame.bottom - opening.bottom - inset) > 1 || parseFloat(gutter.borderTopLeftRadius) < 10) return false;
         if (windowRim) {
             const base = el.parentElement.querySelector('.ag-frame-glass').getBoundingClientRect();
             const opening = content.getBoundingClientRect();
@@ -255,8 +259,8 @@ async function verifyPanelHeader(page) {
         return moved && after.top === before.top && fade.content === 'none' && fade.maskImage === 'none' &&
             after.bottom <= content.getBoundingClientRect().top && after.height >= 50 && after.height <= 70 &&
             parseFloat(getComputedStyle(el).paddingBlockStart) >= 9 &&
-            getComputedStyle(el.parentElement).overflow === (document.querySelector('.ag-frame-glass') ? 'clip' : 'visible') &&
-            parseFloat(gutter.paddingInlineStart) >= 6 && gap >= (windowRim ? 8 : 9);
+            getComputedStyle(el.parentElement).overflow === 'clip' &&
+            parseFloat(gutter.paddingInlineStart) >= 6 && gap >= 8;
     }), 'Overview has a compact header above the independent scrolling region');
 }
 
@@ -317,14 +321,14 @@ async function verifyDesigns(page, browser, shots) {
     const settings = base + 'admin/system/apioai';
     const designs = [
         ['apioai-liquid-glass', 'Liquid Glass'], ['apioai-glassmorphism', 'Glassmorphism'],
-        ['apioai-neumorphism', 'Neumorphism'], ['apioai-wrt-ui', '梦幻']
+        ['apioai-wrt-ui', '梦幻'], ['apioai-neumorphism', 'Neumorphism']
     ];
     for (const [id, name] of designs) {
         await page.goto(settings);
         await page.locator('#ag-look').waitFor();
         const key = id === 'apioai-wrt-ui' ? 'dream' : id.slice(7);
         const tile = page.locator('.ag-style-item[data-style="' + key + '"]');
-        if (key !== 'dream') {
+        if (key !== 'neumorphism') {
             if (key === 'liquid-glass') {
                 assert.equal(await page.getByRole('button', { name: '下载', exact: true }).count(), 3);
                 if (shots) await page.screenshot({path: path.join(shots, 'theme-manager.png')});
@@ -343,6 +347,20 @@ async function verifyDesigns(page, browser, shots) {
             await verifyRefractionWidth(page, overview);
             await verifyScrolledGlass(page);
             await verifyGlassLayers(page);
+        }
+        if (key === 'dream') {
+            const login = await browser.newPage();
+            try {
+                await login.goto(overview);
+                assert.ok(await login.locator('.ag-login').evaluate(async () => {
+                    const url = getComputedStyle(document.body, '::before').backgroundImage.match(/url\("([^"]+)"\)/)?.[1];
+                    if (!url || !new URL(url).pathname.endsWith('/apioai-wrt-ui/login-background.png')) return false;
+                    const image = new Image();
+                    image.src = url;
+                    await image.decode();
+                    return image.naturalWidth > 0;
+                }), 'Optional Dream still uses the firmware wallpaper on its first login');
+            } finally { await login.close(); }
         }
         const hasTexture = ['apioai-liquid-glass', 'apioai-glassmorphism'].includes(id);
         await verifyFont(page);
@@ -418,7 +436,7 @@ async function verifyDesigns(page, browser, shots) {
         await page.locator('.ag-nav-group a').first().waitFor();
         await dashboard.locator('[data-module="10_system"] .table').waitFor();
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-        if (key !== 'dream') await verifyPanelHeader(page);
+        await verifyPanelHeader(page);
         const desktopHeaderHeight = (await page.locator('.ag-heading').boundingBox()).height;
         const sidebar = page.locator('.ag-sidebar');
         if (id === 'apioai-liquid-glass')
@@ -447,7 +465,7 @@ async function verifyDesigns(page, browser, shots) {
         for (const width of [390, 320]) {
             await page.setViewportSize({ width, height: 844 });
             await verifyInterfaceColumns(dashboard, true, true);
-            if (key !== 'dream') await verifyPanelHeader(page);
+            await verifyPanelHeader(page);
             assert.ok(await page.locator('.ag-content-scroll').evaluate(el => el.scrollWidth <= el.clientWidth + 2));
             if (shots && width === 390) await page.screenshot({ path: path.join(shots, id + '-phone.png') });
         }
@@ -462,11 +480,12 @@ async function verifyDesigns(page, browser, shots) {
     }
     await page.goto(settings);
     for (const [id] of designs.slice(0, 3)) {
-        const tile = page.locator('.ag-style-item[data-style="' + id.slice(7) + '"]');
+        const key = id === 'apioai-wrt-ui' ? 'dream' : id.slice(7);
+        const tile = page.locator('.ag-style-item[data-style="' + key + '"]');
         await tile.getByRole('button', { name: '卸载', exact: true }).click();
         await tile.getByRole('button', { name: '下载', exact: true }).waitFor();
     }
-    assert.equal(await page.locator('.ag-style-item[aria-current=true] h3').textContent(), '梦幻');
+    assert.equal(await page.locator('.ag-style-item[aria-current=true] h3').textContent(), 'Neumorphism');
     await page.goto(overview);
 
 }
@@ -538,16 +557,14 @@ async function verifyEventLabels(page) {
         await page.goto(base + 'admin/status/overview');
         assert.equal(await page.locator('body.ag-auth').count(), 1);
         assert.equal(await page.locator('link[rel=stylesheet][href*="/argon/"]').count(), 0);
-        const wallpaperLoaded = await page.evaluate(async () => {
-            const background = getComputedStyle(document.body, '::before').backgroundImage;
-            const url = background.match(/url\("([^"]+\/apioai-wrt-ui\/login-background\.png)"\)/)?.[1];
-            if (!url) return false;
-            const image = new Image();
-            image.src = url;
-            await image.decode();
-            return image.naturalWidth > 0;
-        });
-        assert.ok(wallpaperLoaded, 'Login wallpaper must load from the firmware');
+        assert.equal(await page.locator('html').getAttribute('data-design'), 'apioai-neumorphism');
+        assert.equal(await page.locator('.ag-login > small').innerText(), 'Neumorphism');
+        assert.ok(await page.locator('.ag-login').evaluate(el => {
+            const style = getComputedStyle(el);
+            return style.backdropFilter === 'none' && style.boxShadow !== 'none' &&
+                !getComputedStyle(document.body, '::before').backgroundImage.includes('url(') &&
+                !document.querySelector('link[href*="/styles/"], script[src*="/styles/"]');
+        }), 'Fresh firmware loads the Neumorphism login from the base package');
         assert.ok(await page.locator('.ag-login img').evaluate(async img => { await img.decode(); return img.naturalWidth > 0; }));
         const loginPassword = page.locator('[name=luci_password]');
         await loginPassword.focus();
@@ -610,8 +627,7 @@ async function verifyEventLabels(page) {
         await dashboard.locator('[data-module="10_system"] .table').waitFor();
         assert.ok(await dashboard.evaluate(el => {
             const heading = document.querySelector('.ag-heading');
-            const fadeEnd = heading.getBoundingClientRect().bottom - parseFloat(getComputedStyle(heading, '::before').bottom);
-            return el.getBoundingClientRect().top >= fadeEnd + 6;
+            return el.getBoundingClientRect().top >= heading.getBoundingClientRect().bottom + 8;
         }));
         assert.equal(await page.getByRole('link', { name: '系统详情', exact: true }).count(), 0);
         await dashboard.locator('[data-module="30_network"] .ag-status-strip').waitFor();
@@ -642,11 +658,8 @@ async function verifyEventLabels(page) {
         await page.locator('.ag-content-scroll').evaluate(el => { el.scrollTop = 180; });
         assert.deepEqual(await shell(), original);
         assert.ok(await page.locator('.ag-content-scroll').evaluate(el => el.scrollTop > 0 && window.scrollY === 0));
-        assert.ok(await page.locator('.ag-heading').evaluate(el => {
-            const glass = getComputedStyle(el, '::before');
-            return glass.backgroundImage === getComputedStyle(document.body, '::before').backgroundImage &&
-                glass.maskImage.includes('linear-gradient') && glass.backdropFilter.includes('blur');
-        }));
+        assert.equal(await page.locator('html').getAttribute('data-design'), 'apioai-neumorphism');
+        await verifyPanelHeader(page);
         await page.evaluate(async () => (await L.require('ui')).changes.displayStatus('notice', E('p', 'Configuration changes applied.')));
         const notice = page.locator('#modal_overlay > .modal.alert-message');
         await notice.waitFor();
@@ -683,10 +696,11 @@ async function verifyEventLabels(page) {
         });
         assert.ok(gaps.every(px => px >= 12), 'Dashboard card rows must stay separated');
         if (shots) await page.screenshot({ path: path.join(shots, 'desktop.png') });
+        await page.evaluate(() => apioaiAppearance.set('auto', false));
         await page.emulateMedia({ colorScheme: 'dark' });
         const glass = dashboard.locator('.ag-ports');
         await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
-        assert.ok(await glass.evaluate(el => getComputedStyle(el).backdropFilter.includes('blur(21px)')));
+        assert.equal(await glass.evaluate(el => getComputedStyle(el).backdropFilter), 'none');
         if (shots) await page.screenshot({ path: path.join(shots, 'overview-dark.png'), animations: 'disabled' });
         await page.setViewportSize({ width: 390, height: 844 });
         await verifyInterfaceColumns(dashboard, true, true);
@@ -777,7 +791,7 @@ async function verifyEventLabels(page) {
             assert.ok(await frame.evaluate(el => {
                 const viewport = el.closest('.ag-content-scroll');
                 const bottomGap = viewport.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom;
-                return bottomGap >= 0 && bottomGap <= 12 && viewport.scrollHeight <= viewport.clientHeight + 1;
+                return Math.abs(bottomGap - parseFloat(getComputedStyle(viewport).paddingBottom)) <= 2 && viewport.scrollHeight <= viewport.clientHeight + 1;
             }), 'Terminal should fill the remaining viewport');
         };
         await menu.locator('a[href$="/admin/system/ttyd"]').click();
