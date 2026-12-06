@@ -243,6 +243,8 @@ async function verifyPanelHeader(page) {
         content.scrollTop = original;
         const fade = getComputedStyle(el, '::before');
         const gutter = getComputedStyle(content);
+        const railHeight = matchMedia('(max-width: 720px)').matches
+            ? parseFloat(getComputedStyle(el).gridTemplateRows.split(' ')[1]) + parseFloat(getComputedStyle(el).rowGap) : 0;
         const windowRim = el.parentElement.querySelector('.ag-window-rim');
         const gap = content.getBoundingClientRect().top - after.bottom;
         const frame = el.parentElement.getBoundingClientRect(), opening = content.getBoundingClientRect();
@@ -257,7 +259,7 @@ async function verifyPanelHeader(page) {
                 Math.abs(base.right - opening.right) > 1 || Math.abs(base.bottom - opening.bottom) > 1) return false;
         }
         return moved && after.top === before.top && fade.content === 'none' && fade.maskImage === 'none' &&
-            after.bottom <= content.getBoundingClientRect().top && after.height >= 50 && after.height <= 70 &&
+            after.bottom <= content.getBoundingClientRect().top && after.height - railHeight >= 50 && after.height - railHeight <= 70 &&
             parseFloat(getComputedStyle(el).paddingBlockStart) >= 9 &&
             getComputedStyle(el.parentElement).overflow === 'clip' &&
             parseFloat(gutter.paddingInlineStart) >= 6 && gap >= 8;
@@ -760,18 +762,35 @@ async function verifyEventLabels(page) {
                 return Math.abs(rail.left + rail.width / 2 - head.left - head.width / 2) <= 1;
             }));
         }
+        await menu.locator('a[href$="/admin/status/nftables"]').click();
+        await page.locator('#view .cbi-section').first().waitFor();
+        const previousSidebar = await sidebar.elementHandle();
+        const opening = page.locator('#ag-page-content');
+        const top = (await opening.boundingBox()).y;
+        await menu.locator('a[href$="/admin/status/logs"]').click();
+        await page.locator('#view #syslog').waitFor();
+        assert.ok(Math.abs((await opening.boundingBox()).y - top) < 1, 'The content must stay in place when header tabs appear');
+        await menu.locator('a[href$="/admin/status/realtime"]').click();
+        const paneSelector = '.ag-document-slot[data-active] > iframe';
+        const plugin = page.frameLocator(paneSelector);
+        await plugin.locator('.ag-rt-plot:visible').first().waitFor();
+        await page.goBack();
+        await page.locator('#view #syslog').waitFor();
+        assert.equal(await page.locator(paneSelector).count(), 0);
+        assert.ok(await previousSidebar.evaluate(el => el === document.querySelector('.ag-sidebar')));
         await page.setViewportSize({ width: 1320, height: 820 });
         for (const [name, series] of [['load', 3], ['bandwidth', 2], ['connections', 3]]) {
             await page.goto(base + 'admin/status/realtime/' + name);
-            const plot = page.locator('.ag-rt-plot:visible').first();
+            const plot = plugin.locator('.ag-rt-plot:visible').first();
             await plot.waitFor();
-            await page.waitForFunction(() => Array.from(document.querySelectorAll('.ag-rt-plot')).some(el =>
+            const chartFrame = await (await page.locator(paneSelector).elementHandle()).contentFrame();
+            await chartFrame.waitForFunction(() => Array.from(document.querySelectorAll('.ag-rt-plot')).some(el =>
                 el.offsetWidth > 0 && el.querySelector('.ag-rt-trace')?.points.numberOfItems > 2));
             assert.equal(await plot.locator('.ag-rt-trace').count(), series);
             assert.equal(await plot.locator('..').locator('.ag-rt-stats tr').count(), series);
         }
         await page.goto(base + 'admin/system/admin/sshkeys');
-        const keyRow = page.locator('#view .cbi-dynlist > .add-item');
+        const keyRow = plugin.locator('#view .cbi-dynlist > .add-item');
         await keyRow.waitFor();
         for (const width of [1320, 320]) {
             await page.setViewportSize({ width, height: 820 });
@@ -790,7 +809,7 @@ async function verifyEventLabels(page) {
             Math.abs(el.offsetWidth - el.parentElement.clientWidth) <= 1));
         // The sidebar uses LuCI's firstchild alias, while the top tab uses the child URL.
         const checkTerminal = async () => {
-            const frame = page.locator('#view > iframe');
+            const frame = plugin.locator('#view > iframe');
             await frame.waitFor();
             assert.ok(await frame.evaluate(el => {
                 const viewport = el.closest('.ag-content-scroll');
@@ -808,14 +827,14 @@ async function verifyEventLabels(page) {
         await page.locator('.ag-heading').getByRole('link', { name: '终端', exact: true }).click();
         await checkTerminal();
         await menu.getByRole('link', { name: '软件包', exact: true }).click();
-        await page.getByText('已安装', { exact: true }).first().waitFor();
+        await plugin.getByText('已安装', { exact: true }).first().waitFor();
         assert.equal(await page.locator('.ag-heading h1').innerText(), '软件包');
-        await page.getByRole('button', { name: /上传软件包/ }).waitFor();
+        await plugin.getByRole('button', { name: /上传软件包/ }).waitFor();
         await page.goto(base + 'admin/vpn/cloudflared/tunnels');
         await page.getByText(/cert\.pem/).waitFor();
         await page.goto(base + 'admin/vpn/cloudflared/log');
-        await page.locator('#syslog[placeholder]').waitFor();
-        assert.equal(await page.locator('#syslog').inputValue(), '');
+        await plugin.locator('#syslog[placeholder]').waitFor();
+        assert.equal(await plugin.locator('#syslog').inputValue(), '');
         assert.deepEqual(await page.evaluate(() => ['Red', 'Green', 'Blue', 'Brightness'].map(k => _(k))),
             ['红色', '绿色', '蓝色', '亮度']);
         await verifyEventLabels(page);
